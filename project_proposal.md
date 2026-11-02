@@ -162,7 +162,7 @@ We will need somewhere to store the cloths related data. Such as image, type, ma
 ### 4.2 Exploration and Evaluation
 - **(a) Platform.** We initially wanted to deploy to Fly.io since it worked better as a PAAS. But then due to the mandatory orchestration requirement switching to DigitalOcean seemed like a better choice. 
 - **(b) Storage.** The AI suggested Spaces for photos. We checked this against the handout rule that managed services do not count as persistent storage, so Spaces stores only photos, and Postgres stays on a self-managed PVC.
-- **(c) Recommendations.** We weighed ML-based recommendations against the handout's scope warning and kept the engine rule-based and explainable, with learning deferred to future work.
+- **(c) Recommendations.** We weighed ML-based recommendations against the handout's scope warning and decided to proceed with going through an LLM gateway with validation layer to avoid scope creep.
 ## References
 
 [1] J. Kelly, "Can you really organize your closet with an app? How to tell if it's worth your time to set one up," WFTV (distributed by Stacker), Oct. 28, 2026. Accessed: Nov. 1, 2026. [Online]. Available: https://www.wftv.com/news/can-you-really/SAF5WKSDZI3OTFHMH74AFBUQUY/

@@ -1,0 +1,9 @@
+{# Photo with its background-removal status. Polls while the cutout is pending. #}
+<figure class="photo" id="photo-{{ photo.photo_id }}"
+  {% if photo.status in ('queued', 'processing') %}
+  hx-get="/photos/{{ photo.photo_id }}/status" hx-trigger="every 3s" hx-swap="outerHTML"
+  {% endif %}>
+  <img src="/photos/{{ photo.photo_id }}?variant={{ 'cutout' if photo.status == 'done' else 'original' }}" alt="">
+  {% if photo.status in ('queued', 'processing') %}<figcaption class="muted">Removing background…</figcaption>
+  {% elif photo.status == 'failed' %}<figcaption class="muted">Background removal failed; showing the original.</figcaption>{% endif %}
+</figure>

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit ' ~ item.name if item else 'Add item' }} · OpenCloset{% endblock %}
+{% block content %}
+<section class="narrow">
+  <h1>{{ 'Edit ' ~ item.name if item else 'Add an item' }}</h1>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <form method="post" action="{{ '/items/%d' % item.item_id if item else '/items' }}" enctype="multipart/form-data">
+    <label>Name <input name="name" value="{{ form.name }}" maxlength="100" required placeholder="Navy wool coat"></label>
+    <label>Category
+      <select name="category">
+        {% for slot in SLOTS %}
+        <optgroup label="{{ slot|capitalize }}">
+          {% for c in CATEGORIES.values() if c.slot == slot %}
+          <option value="{{ c.key }}" {% if c.key == form.category %}selected{% endif %}>{{ c.label }} (wash after {{ c.default_threshold }})</option>
+          {% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Colour <input name="colour" value="{{ form.colour }}" maxlength="50" placeholder="navy"></label>
+    <label>Material <input name="material" value="{{ form.material }}" maxlength="50" placeholder="wool"></label>
+    <label>Wears before washing <input name="wear_threshold" value="{{ form.wear_threshold }}" inputmode="numeric" placeholder="category default"></label>
+    <label>{{ 'Replace photo' if item and item.photo_id else 'Photo' }} <input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
+    <button>{{ 'Save' if item else 'Add item' }}</button>
+    {% if item %}<a href="/items/{{ item.item_id }}">Cancel</a>{% endif %}
+  </form>
+</section>
+{% endblock %}

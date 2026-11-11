@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Settings · OpenCloset{% endblock %}
+{% block content %}
+<section class="narrow">
+  <h1>Settings</h1>
+  <p class="muted">Signed in as {{ user.email }}</p>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <form method="post" action="/settings">
+    <fieldset>
+      <legend>Location for weather</legend>
+      <p class="muted">Stored rounded to one decimal place (about 11 km).</p>
+      <label>Latitude <input name="lat" inputmode="decimal" value="{{ user.lat if user.lat is not none else '' }}" placeholder="43.7"></label>
+      <label>Longitude <input name="lon" inputmode="decimal" value="{{ user.lon if user.lon is not none else '' }}" placeholder="-79.4"></label>
+    </fieldset>
+    <label>Time zone <input name="timezone" value="{{ user.timezone }}" required></label>
+    <label>Morning outfit at
+      <select name="morning_hour">
+        {% for h in range(24) %}<option value="{{ h }}" {% if h == user.morning_hour %}selected{% endif %}>{{ '%02d' % h }}:00</option>{% endfor %}
+      </select>
+    </label>
+    <button>Save</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Wardrobe · OpenCloset{% endblock %}
+{% block content %}
+<div class="row">
+  <h1>Wardrobe</h1>
+  <form method="get" action="/items" class="inline">
+    <select name="category" onchange="this.form.submit()" aria-label="Filter by category">
+      <option value="">All categories</option>
+      {% for c in CATEGORIES.values() %}<option value="{{ c.key }}" {% if c.key == category %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
+    </select>
+    <noscript><button>Filter</button></noscript>
+  </form>
+</div>
+{% if not items %}
+  <p>No items yet. <a href="/items/new">Add your first item</a>.</p>
+{% else %}
+<ul class="grid">
+  {% for item in items %}
+  <li class="card">
+    <a href="/items/{{ item.item_id }}">
+      {% if item.photo_id %}<img src="/photos/{{ item.photo_id }}" alt="" loading="lazy">{% else %}<div class="nophoto">No photo</div>{% endif %}
+      <strong>{{ item.name }}</strong>
+    </a>
+    <span class="muted">{{ CATEGORIES[item.category].label }}{% if item.colour %} · {{ item.colour }}{% endif %}</span>
+    <span class="state state-{{ item.state }}">{{ item.state.replace('_', ' ') }} · {{ item.wears_since_wash }}/{{ item.wear_threshold }} wears</span>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

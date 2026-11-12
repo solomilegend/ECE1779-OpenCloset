@@ -1,0 +1,6 @@
+# Patch on base StatefulSet/postgres (JSON patch: volumeClaimTemplates has no merge key,
+# so a strategic-merge patch would have to repeat the whole template).
+# Retain reclaim policy: the DigitalOcean Volume (and the database) outlives the PVC.
+- op: add
+  path: /spec/volumeClaimTemplates/0/spec/storageClassName
+  value: do-block-storage-retain

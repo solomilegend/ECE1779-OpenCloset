@@ -1,0 +1,21 @@
+# Environment-independent manifests. Overlays add the Secret, storage class,
+# Service type and image tag:
+#   k8s/overlays/minikube   hostpath storage, NodePort
+#   k8s/overlays/doks       retained DigitalOcean Volume, HTTPS Load Balancer
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: opencloset
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: opencloset
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - postgres-service.yaml
+  - postgres-statefulset.yaml
+  - migrate-job.yaml
+  - web-service.yaml
+  - web-deployment.yaml

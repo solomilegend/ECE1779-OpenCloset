@@ -1,0 +1,46 @@
+# Local cluster: hostpath storage, NodePort, locally built image.
+#   cp k8s/overlays/minikube/secrets.env.example k8s/overlays/minikube/secrets.env
+#   ./scripts/minikube-deploy.sh
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: opencloset
+
+resources:
+  - ../../base
+
+# Image built on the host and loaded with `minikube image load`; never pulled.
+images:
+  - name: opencloset
+    newName: opencloset
+    newTag: dev
+
+secretGenerator:
+  - name: app-secrets
+    envs:
+      - secrets.env
+
+patches:
+  - target: {kind: StatefulSet, name: postgres}
+    patch: |-
+      - op: add
+        path: /spec/volumeClaimTemplates/0/spec/storageClassName
+        value: standard
+  - target: {kind: Service, name: web}
+    patch: |-
+      - op: replace
+        path: /spec/type
+        value: NodePort
+      - op: add
+        path: /spec/ports/0/nodePort
+        value: 30080
+  - target: {kind: Deployment, name: web}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never
+  - target: {kind: Job, name: migrate}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never

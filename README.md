@@ -27,3 +27,272 @@ override with `TEST_DATABASE_URL`):
 
 Schema changes: edit `app/models.py`, then `alembic revision --autogenerate -m "..."`, review the
 generated file in `migrations/versions/`, and run `alembic check` to confirm the models and migrations agree.
+
+## Docker Compose
+
+Runs Postgres 18 (named volume `pgdata`, host port 55432), a one-shot migration, and the web app:
+
+```bash
+docker compose up --build              # http://localhost:8000
+docker compose --profile test run --rm --build test   # test suite against the Compose Postgres
+docker compose down                    # add -v to also delete the database volume
+```
+
+## Kubernetes (minikube)
+
+Manifests live in `k8s/` as a Kustomize `base/` (one file per resource, e.g. `web-deployment.yaml`,
+`postgres-statefulset.yaml`) plus per-environment overlays. Render the full minikube output with
+`kubectl kustomize k8s/overlays/minikube`.
+
+| Resource | Purpose |
+| --- | --- |
+| `StatefulSet/postgres` + headless `Service/postgres` | single-replica Postgres; PVC `data-postgres-0` (5 GiB, RWO), kept when the StatefulSet is deleted |
+| `Job/migrate` | `alembic upgrade head` before the web rollout |
+| `Deployment/web` (3 replicas) + `Service/web` | stateless web tier with `/healthz` probes, resource limits, rolling updates |
+| `ConfigMap/app-config`, `Secret/app-secrets` | settings; the Secret is generated from the gitignored `secrets.env` |
+
+The `minikube` overlay uses the `standard` (hostpath) storage class, exposes the web Service as
+NodePort 30080 and uses the locally built image `opencloset:dev`.
+
+Prerequisites: Docker Desktop (running), `minikube` and `kubectl` (`brew install minikube kubectl`).
+
+### Quick start (script)
+
+```bash
+minikube start --driver=docker
+./scripts/minikube-deploy.sh           # build, load image, migrate, roll out
+kubectl --context minikube -n opencloset port-forward svc/web 8080:80   # http://localhost:8080
+```
+
+The script always uses the `minikube` kube-context, so it is safe to run with DOKS as the current
+context. On first run it creates `k8s/overlays/minikube/secrets.env` with random values
+(template: `secrets.env.example`). Re-run it after code changes.
+
+### Step by step (without the script)
+
+Run from the repo root. The commands below omit `--context`, so first make sure kubectl points at
+minikube and not at DOKS:
+
+```bash
+minikube start --driver=docker
+kubectl config use-context minikube
+```
+
+**1. Create the secrets file (first time only).**
+
+```bash
+cp k8s/overlays/minikube/secrets.env.example k8s/overlays/minikube/secrets.env
+```
+
+The example values are fine locally. For random ones use `openssl rand -hex 16` (password) and
+`openssl rand -hex 32` (key); keep them URL-safe, since the password is embedded in `DATABASE_URL`.
+
+**2. Build the image and load it into minikube.** minikube has its own image store, separate from
+Docker Desktop's, and the manifests use `imagePullPolicy: Never`.
+
+```bash
+docker build -t opencloset:dev .
+minikube image load opencloset:dev
+```
+
+**3. Apply the manifests.** Creates the namespace, ConfigMap, Secret, Postgres StatefulSet and PVC,
+migration Job, and web Deployment and Service.
+
+```bash
+kubectl apply -k k8s/overlays/minikube
+```
+
+**4. Wait for Postgres and the migrations.** The log should end with
+`Running upgrade -> 0001, Initial schema...`.
+
+```bash
+kubectl -n opencloset rollout status statefulset/postgres
+kubectl -n opencloset wait --for=condition=complete job/migrate --timeout=180s
+kubectl -n opencloset logs job/migrate
+```
+
+**5. Wait for the web pods.** Expect `postgres-0` and 3 `web-…` pods `Running`, `migrate-…`
+`Completed`, and PVC `data-postgres-0` `Bound`.
+
+```bash
+kubectl -n opencloset rollout status deployment/web
+kubectl -n opencloset get pods,svc,pvc
+```
+
+**6. Open the app** at http://localhost:8080 while this runs (on macOS with the Docker driver,
+NodePort 30080 is not reachable directly; `minikube service web -n opencloset` also works).
+
+```bash
+kubectl -n opencloset port-forward svc/web 8080:80
+```
+
+### Redeploying after code changes
+
+```bash
+docker build -t opencloset:dev .
+minikube image load opencloset:dev
+kubectl -n opencloset delete job migrate --ignore-not-found   # Jobs are immutable; this re-runs migrations
+kubectl apply -k k8s/overlays/minikube
+kubectl -n opencloset wait --for=condition=complete job/migrate --timeout=180s
+kubectl -n opencloset rollout restart deployment/web          # tag is unchanged, so restart to pick up the new image
+kubectl -n opencloset rollout status deployment/web
+```
+
+### Useful checks and cleanup
+
+```bash
+kubectl -n opencloset get pods,svc,pvc
+kubectl -n opencloset logs deployment/web
+kubectl -n opencloset exec -it postgres-0 -- psql -U opencloset -c '\dt'
+
+minikube stop                              # pause; data is kept for the next `minikube start`
+kubectl delete namespace opencloset        # remove the app and its data (deletes the minikube PV too)
+kubectl config use-context <your-doks-context>   # switch back to DOKS when done
+```
+
+## Kubernetes (DigitalOcean / DOKS)
+
+The `k8s/overlays/doks` overlay deploys the same base to the `ece1779-opencloset` cluster (region
+`tor1`) with these differences from minikube:
+
+| Setting | DOKS overlay |
+| --- | --- |
+| Postgres volume | 5 GiB DigitalOcean Volume, storage class `do-block-storage-retain` (the volume outlives the PVC) |
+| Web Service | `LoadBalancer` (DigitalOcean Load Balancer `opencloset`, health check on `/healthz`) |
+| Image | `registry.digitalocean.com/opencloset/opencloset:<tag>`, pushed to DigitalOcean Container Registry |
+| Secrets | `k8s/overlays/doks/secret.yaml` (gitignored; template `secret.example.yaml`) |
+
+Prerequisites: Docker Desktop with buildx, `doctl` (authenticated with `doctl auth init`), `kubectl`
+and `kustomize` (`brew install doctl kubectl kustomize`).
+
+All commands run from the repo root. They pin the DOKS kube-context through a small shell function
+(works in zsh and bash; a `$VAR` holding the command does not work in zsh):
+
+```bash
+D() { kubectl --context do-tor1-ece1779-opencloset "$@"; }
+```
+
+### One-time setup
+
+**1. Add the cluster to your kubeconfig** (creates the `do-tor1-ece1779-opencloset` context).
+
+```bash
+doctl kubernetes cluster kubeconfig save ece1779-opencloset
+```
+
+**2. Container registry.** Create it once per team (the starter tier is free), let the cluster pull
+from it, and log Docker in. Each team member runs `doctl registry login`.
+
+```bash
+doctl registry create opencloset --subscription-tier starter     # once per team
+doctl kubernetes cluster registry add ece1779-opencloset          # once per team
+doctl registry login
+```
+
+**3. Secrets.** Copy the template and replace both values (hex keeps the password URL-safe, since it
+is embedded in `DATABASE_URL`). Share the values with your teammate out of band; never commit
+`secret.yaml`.
+
+```bash
+cp k8s/overlays/doks/secret.example.yaml k8s/overlays/doks/secret.yaml
+openssl rand -hex 16   # -> POSTGRES_PASSWORD
+openssl rand -hex 32   # -> SECRET_KEY
+```
+
+Postgres only reads `POSTGRES_PASSWORD` when the volume is first initialised. To change it later,
+also run `ALTER USER opencloset PASSWORD '...'` in `postgres-0`.
+
+### Deploy with the script
+
+After the one-time setup, redeploy after any code or config change with:
+
+```bash
+./scripts/doks-deploy.sh                 # build + push a new image, migrate, roll out, health check
+./scripts/doks-deploy.sh --config-only   # only manifests/config/secret changed: re-apply, no build
+```
+
+It always targets the `do-tor1-ece1779-opencloset` context, tags the image with the commit hash
+(plus a timestamp if there are uncommitted changes), updates `newTag` in the overlay, re-runs the
+migration Job, restarts the web pods when only the ConfigMap or Secret changed, and finally checks
+`https://opencloset.me/healthz`. Commit the updated `k8s/overlays/doks/kustomization.yaml` afterwards.
+
+### Deploy step by step (without the script)
+
+**1. Build for amd64 and push.** The cluster nodes are amd64; an image built on an Apple Silicon Mac
+without `--platform` fails with `exec format error`. Use a new tag for every deploy (e.g. the commit
+hash) so the Deployment changes and Kubernetes rolls the pods.
+
+```bash
+TAG=$(git rev-parse --short HEAD)
+docker buildx build --platform linux/amd64 \
+  -t registry.digitalocean.com/opencloset/opencloset:$TAG --push .
+```
+
+**2. Point the overlay at the new tag.** Commit this change so git records what is deployed.
+
+```bash
+(cd k8s/overlays/doks && kustomize edit set image opencloset=registry.digitalocean.com/opencloset/opencloset:$TAG)
+grep newTag k8s/overlays/doks/kustomization.yaml
+```
+
+**3. Apply.** The first apply creates the Load Balancer and the Volume, which are billed. The old
+migration Job is deleted first because Job specs are immutable; re-creating it re-runs migrations.
+
+```bash
+D -n opencloset delete job migrate --ignore-not-found
+D apply -k k8s/overlays/doks
+```
+
+**4. Wait for migrations and the rollout.**
+
+```bash
+D -n opencloset wait --for=condition=complete job/migrate --timeout=300s
+D -n opencloset logs job/migrate
+D -n opencloset rollout status deployment/web
+D -n opencloset get pods,pvc
+```
+
+**5. Find the public address.** The Load Balancer takes 1–3 minutes to get an IP on the first deploy.
+
+```bash
+D -n opencloset get svc web -w                 # wait for EXTERNAL-IP, then Ctrl-C
+curl http://<EXTERNAL-IP>/healthz             # {"status":"ok"}
+```
+
+To redeploy after code changes, repeat steps 1–4. If only `secret.yaml` changed, apply it and run
+`D -n opencloset rollout restart deployment/web`, since pods read the Secret at startup.
+
+### Logs and troubleshooting
+
+```bash
+D -n opencloset logs -l app.kubernetes.io/name=web --prefix -f --tail=50   # all web pods
+D -n opencloset logs postgres-0 --tail=100
+D -n opencloset logs <pod> --previous           # output from before the last crash
+D -n opencloset describe pod <pod>              # events: probe failures, OOMKilled, pull errors
+D -n opencloset get events --sort-by=.lastTimestamp
+```
+
+| Symptom | Likely cause |
+| --- | --- |
+| `ImagePullBackOff` | tag not pushed or still `unset`, or `doctl kubernetes cluster registry add` was skipped |
+| `exec format error` | image built without `--platform linux/amd64` |
+| `migrate` pod stuck in `Init` | Postgres not ready yet: `D -n opencloset describe pod postgres-0` |
+| PVC `Pending` | `D -n opencloset describe pvc data-postgres-0` |
+| `EXTERNAL-IP` stays `<pending>` | `D -n opencloset describe svc web` for Load Balancer events |
+
+### HTTPS
+
+Once the domain is delegated to DigitalOcean, create a Let's Encrypt certificate named `opencloset`
+(`doctl compute certificate create --type lets_encrypt --name opencloset --dns-names <domain>`),
+uncomment the HTTPS patch in `k8s/overlays/doks/kustomization.yaml`, set `SECURE_COOKIES=true` in the
+same file, and apply again. The Load Balancer then terminates TLS and redirects HTTP to HTTPS.
+
+### Tear down
+
+```bash
+D delete namespace opencloset
+```
+
+This deletes the Load Balancer and the PVC, but with `do-block-storage-retain` the DigitalOcean Volume
+(and the database on it) is kept and still billed. Delete it under **Volumes** in the control panel
+once the data is no longer needed.

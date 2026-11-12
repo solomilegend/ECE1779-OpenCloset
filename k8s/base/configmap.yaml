@@ -1,0 +1,13 @@
+# Non-secret settings shared by the web pods, the migration Job and Postgres.
+# Secrets (POSTGRES_PASSWORD, SECRET_KEY) come from the overlay's Secret app-secrets.
+# Pods read these at startup: after changing a value, apply and then
+#   kubectl -n opencloset rollout restart deployment/web statefulset/postgres
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  SECURE_COOKIES: "false"
+  POSTGRES_USER: opencloset
+  POSTGRES_DB: opencloset
+  DB_HOST: postgres

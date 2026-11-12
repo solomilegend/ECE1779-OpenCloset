@@ -1,0 +1,8 @@
+# Patch on base ConfigMap/app-config (non-secret settings for DOKS).
+# The site is served over HTTPS only (HTTP redirects), so session cookies are Secure.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  SECURE_COOKIES: "true"

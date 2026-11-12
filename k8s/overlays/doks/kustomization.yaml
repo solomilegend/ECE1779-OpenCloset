@@ -1,0 +1,26 @@
+# DigitalOcean Kubernetes overlay. Setup and deploy steps: README.md, "Kubernetes (DigitalOcean / DOKS)".
+#   secret.yaml       Secret app-secrets (gitignored; template: secret.example.yaml)
+#   config.yaml       ConfigMap patch: SECURE_COOKIES=true
+#   service.yaml      Service patch: HTTPS DigitalOcean Load Balancer
+#   statefulset.yaml  StatefulSet patch: retained DigitalOcean Volume
+# Redeploy with scripts/doks-deploy.sh, which builds the image and updates newTag below.
+# (`kustomize edit set image` also works but rewrites this file and drops these comments.)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: opencloset
+
+resources:
+  - ../../base
+  - secret.yaml
+
+images:
+  - name: opencloset
+    newName: registry.digitalocean.com/opencloset/opencloset
+    newTag: "1.0"
+
+patches:
+  - path: config.yaml
+  - path: service.yaml
+  - path: statefulset.yaml
+    target: {kind: StatefulSet, name: postgres}

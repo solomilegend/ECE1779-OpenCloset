@@ -1,0 +1,32 @@
+# Patch on base Service/web: DigitalOcean Load Balancer for https://opencloset.me.
+# - type REGIONAL (HTTP load balancer): the default REGIONAL_NETWORK type is layer 4 and
+#   cannot terminate TLS. DigitalOcean cannot change the type of an existing LB; to switch,
+#   delete the Service and apply again (this creates a new LB with a new IP).
+# - TLS terminates at the LB on 443 with the Let's Encrypt certificate named `opencloset`
+#   (auto-renewed by DigitalOcean); traffic to the pods is plain HTTP.
+# - Port 80 redirects to HTTPS. Health checks hit /healthz on the pods.
+# Keep boolean-like values quoted: unquoted ones make Kubernetes drop the annotations.
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  annotations:
+    service.beta.kubernetes.io/do-loadbalancer-name: opencloset
+    service.beta.kubernetes.io/do-loadbalancer-type: REGIONAL
+    service.beta.kubernetes.io/do-loadbalancer-size-unit: "1"
+    service.beta.kubernetes.io/do-loadbalancer-protocol: http
+    service.beta.kubernetes.io/do-loadbalancer-tls-ports: "443"
+    service.beta.kubernetes.io/do-loadbalancer-certificate-name: opencloset
+    service.beta.kubernetes.io/do-loadbalancer-redirect-http-to-https: "true"
+    service.beta.kubernetes.io/do-loadbalancer-healthcheck-protocol: http
+    service.beta.kubernetes.io/do-loadbalancer-healthcheck-path: /healthz
+spec:
+  type: LoadBalancer
+  # Merged with the base's ports by port number; 80 is repeated only to keep the order.
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+    - name: https
+      port: 443
+      targetPort: http

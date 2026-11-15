@@ -8,7 +8,8 @@ class Category:
     key: str
     label: str
     slot: str  # which part of an outfit it fills: top, bottom, shoes, outerwear
-    default_threshold: int  # wears before it should be washed
+    # Wears before it should be washed; None = never automatically (the user decides).
+    default_threshold: int | None
 
 
 CATEGORIES: dict[str, Category] = {
@@ -22,10 +23,10 @@ CATEGORIES: dict[str, Category] = {
         Category("trousers", "Trousers", "bottom", 3),
         Category("shorts", "Shorts", "bottom", 2),
         Category("skirt", "Skirt", "bottom", 3),
-        Category("shoes", "Shoes", "shoes", 20),
-        Category("boots", "Boots", "shoes", 20),
-        Category("jacket", "Jacket", "outerwear", 10),
-        Category("coat", "Coat", "outerwear", 15),
+        Category("shoes", "Shoes", "shoes", None),
+        Category("boots", "Boots", "shoes", None),
+        Category("jacket", "Jacket", "outerwear", None),
+        Category("coat", "Coat", "outerwear", None),
     ]
 }
 

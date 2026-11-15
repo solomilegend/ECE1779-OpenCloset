@@ -1,0 +1,8 @@
+# Patch on the app containers (web, worker, migrate): always ask the registry for the image
+# currently behind the tag, so a re-pushed tag (e.g. 1.0) is not served from a node's cache.
+# Only changed layers are downloaded. A reused tag does not change the pod spec, so after
+# pushing, restart the pods:
+#   kubectl -n opencloset rollout restart deployment/web deployment/worker
+- op: add
+  path: /spec/template/spec/containers/0/imagePullPolicy
+  value: Always

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Today's outfit · OpenCloset{% endblock %}
+{% block content %}
+<div class="row">
+  <h1>Today's outfit</h1>
+  <span class="muted">{{ today.strftime('%A, %B %-d') }}</span>
+</div>
+{% include "_outfit.html" %}
+{% endblock %}

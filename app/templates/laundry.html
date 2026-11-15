@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Laundry · OpenCloset{% endblock %}
+{% block content %}
+<h1>Laundry</h1>
+
+<section>
+  <div class="row">
+    <h2>Hamper ({{ hamper|length }})</h2>
+    {% if hamper %}<form method="post" action="/laundry/wash" class="inline"><button>Wash all</button></form>{% endif %}
+  </div>
+  {% if hamper %}{% with items = hamper %}{% include "_laundry_list.html" %}{% endwith %}
+  {% else %}<p class="muted">The hamper is empty.</p>{% endif %}
+</section>
+
+<section>
+  <div class="row">
+    <h2>In the wash ({{ washing|length }})</h2>
+    {% if washing %}<form method="post" action="/laundry/finish" class="inline"><button>All clean</button></form>{% endif %}
+  </div>
+  {% if washing %}{% with items = washing %}{% include "_laundry_list.html" %}{% endwith %}
+  {% else %}<p class="muted">Nothing is in the wash.</p>{% endif %}
+</section>
+{% endblock %}

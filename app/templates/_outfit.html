@@ -1,0 +1,41 @@
+{# Today's outfit. Polls while the worker (or another tab) is still generating it. #}
+<section id="outfit"
+  {% if outfit and outfit.status in ('pending', 'processing') %}
+  hx-get="/outfit" hx-trigger="every 3s" hx-swap="outerHTML"
+  {% endif %}>
+  {% if outfit is none %}
+    <p>No outfit yet today.{% if not user.lat %} <a href="/settings">Set your location</a> for weather-aware picks.{% endif %}</p>
+    <form method="post" action="/outfit"><button>Suggest an outfit</button></form>
+  {% elif outfit.status in ('pending', 'processing') %}
+    <p class="muted">Picking your outfit…</p>
+  {% elif outfit.status == 'failed' %}
+    <p class="error">{{ outfit.explanation or "Couldn't pick an outfit." }}</p>
+    <form method="post" action="/outfit"><input type="hidden" name="regenerate" value="true"><button>Try again</button></form>
+  {% else %}
+    {% if outfit.weather %}
+    <p class="weather">{{ outfit.weather.summary|capitalize }}, {{ outfit.weather.temp_min }}–{{ outfit.weather.temp_max }} °C
+      (feels like {{ outfit.weather.feels_like_min }}–{{ outfit.weather.feels_like_max }} °C){% if outfit.weather.precip_probability is not none %}, {{ outfit.weather.precip_probability }}% chance of precipitation{% endif %}</p>
+    {% endif %}
+    <p class="explanation">{{ outfit.explanation }}</p>
+    <ul class="grid">
+      {% for item in outfit.items %}
+      <li class="card">
+        <a href="/items/{{ item.item_id }}">
+          {% if item.photo_id %}<img src="/photos/{{ item.photo_id }}" alt="" loading="lazy">{% else %}<div class="nophoto">No photo</div>{% endif %}
+          <strong>{{ item.name }}</strong>
+        </a>
+        <span class="muted">{{ CATEGORIES[item.category].label }}{% if item.colour %} · {{ item.colour }}{% endif %}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    <p class="muted">{{ 'Picked by Gemini' if outfit.source == 'gemini' else 'Picked by the rule-based fallback' }}{% if outfit.model and outfit.source == 'gemini' %} ({{ outfit.model }}){% endif %}.</p>
+    <div class="actions">
+      {% if outfit.worn_at %}
+        <span class="state state-worn">Worn today</span>
+      {% else %}
+        <form method="post" action="/outfit/{{ outfit.outfit_id }}/wear" class="inline"><button>Wear this outfit</button></form>
+        <form method="post" action="/outfit" class="inline"><input type="hidden" name="regenerate" value="true"><button class="secondary">Suggest another</button></form>
+      {% endif %}
+    </div>
+  {% endif %}
+</section>

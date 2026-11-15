@@ -1,5 +1,21 @@
 # ECE1779-OpenCloset
 
+## What the app does
+
+- **Wardrobe:** add clothes with a photo, category, colour and material. The worker removes the
+  photo background with rembg (U²-Net-p).
+- **Lifecycle:** each item moves `clean → worn → in_hamper → washing → clean`. "Wear today" counts a
+  wear; at the item's wear threshold it goes to the hamper and the app says it needs washing. The
+  **Laundry** page washes the whole hamper at once. Invalid transitions return 409.
+- **Today's outfit:** picks a top, bottom and shoes (plus outerwear when the forecast is cold or wet)
+  from wearable items only, using Gemini when `GEMINI_API_KEY` is set and a rule-based fallback
+  (least recently worn per slot) otherwise. Set a location in **Settings** for weather-aware picks
+  (Open-Meteo). "Wear this outfit" counts a wear for every item, once.
+
+Code map: `app/lifecycle.py` (state machine), `app/engine.py` (recommendations), `app/weather.py`,
+`app/queues.py` (Postgres job queues with `SKIP LOCKED`), `app/worker.py`, `app/metrics.py`.
+The image contract (commands, environment variables, ports, metrics) is in `docs/contract.md`.
+
 ## Local development
 
 Requires Python 3.13+ and a PostgreSQL 18 server. The commands below assume Git Bash.
@@ -30,9 +46,11 @@ generated file in `migrations/versions/`, and run `alembic check` to confirm the
 
 ## Docker Compose
 
-Runs Postgres 18 (named volume `pgdata`, host port 55432), a one-shot migration, and the web app:
+Runs Postgres 18 (named volume `pgdata`, host port 55432), a one-shot migration, the web app and
+the worker (same image, `python -m app.worker`). Secrets come from `.env`:
 
 ```bash
+cp .env.example .env                   # once; optionally add GEMINI_API_KEY
 docker compose up --build              # http://localhost:8000
 docker compose --profile test run --rm --build test   # test suite against the Compose Postgres
 docker compose down                    # add -v to also delete the database volume
@@ -49,6 +67,8 @@ Manifests live in `k8s/` as a Kustomize `base/` (one file per resource, e.g. `we
 | `StatefulSet/postgres` + headless `Service/postgres` | single-replica Postgres; PVC `data-postgres-0` (5 GiB, RWO), kept when the StatefulSet is deleted |
 | `Job/migrate` | `alembic upgrade head` before the web rollout |
 | `Deployment/web` (3 replicas) + `Service/web` | stateless web tier with `/healthz` probes, resource limits, rolling updates |
+| `Deployment/worker` (1 replica) | photo cutouts and queued outfits; heartbeat liveness probe |
+| `monitoring/`: `Deployment/prometheus`, `Deployment/grafana` | in-cluster metrics and the provisioned OpenCloset dashboard (see Monitoring) |
 | `ConfigMap/app-config`, `Secret/app-secrets` | settings; the Secret is generated from the gitignored `secrets.env` |
 
 The `minikube` overlay uses the `standard` (hostpath) storage class, exposes the web Service as
@@ -134,7 +154,7 @@ minikube image load opencloset:dev
 kubectl -n opencloset delete job migrate --ignore-not-found   # Jobs are immutable; this re-runs migrations
 kubectl apply -k k8s/overlays/minikube
 kubectl -n opencloset wait --for=condition=complete job/migrate --timeout=180s
-kubectl -n opencloset rollout restart deployment/web          # tag is unchanged, so restart to pick up the new image
+kubectl -n opencloset rollout restart deployment/web deployment/worker   # tag unchanged: restart to pick up the new image
 kubectl -n opencloset rollout status deployment/web
 ```
 
@@ -149,6 +169,35 @@ minikube stop                              # pause; data is kept for the next `m
 kubectl delete namespace opencloset        # remove the app and its data (deletes the minikube PV too)
 kubectl config use-context <your-doks-context>   # switch back to DOKS when done
 ```
+
+## Monitoring
+
+**DigitalOcean alerts (node CPU, memory, disk).** Create the alert policies once (safe to re-run;
+existing ones are skipped). Emails must belong to members of the DigitalOcean team:
+
+```bash
+ALERT_EMAILS=you@example.com,teammate@example.com ./scripts/do-alerts.sh
+```
+
+It emails when node CPU or memory stays above 70% for 5 minutes or disk exceeds 80%, for every
+droplet tagged with the cluster's `k8s:<cluster-id>` tag. Node graphs are under
+**Kubernetes → ece1779-opencloset → Insights** in the DigitalOcean control panel.
+
+**Prometheus and Grafana (in the cluster, both minikube and DOKS).** Web and worker pods expose
+metrics on port 9100 (not public); Prometheus discovers them by the `prometheus.io/scrape`
+annotation and keeps 7 days. Grafana has the **OpenCloset** dashboard provisioned from
+`k8s/base/monitoring/grafana/opencloset.json`: request rate, p50/p95 latency, 5xx errors, queue
+lengths, worker jobs and durations, outfit fallback rate (24 h), and database size against the
+5 GiB volume.
+
+```bash
+kubectl -n opencloset port-forward svc/grafana 3000:3000      # http://localhost:3000 (read-only)
+kubectl -n opencloset port-forward svc/prometheus 9090:9090   # http://localhost:9090
+```
+
+Add `--context minikube` or `--context do-tor1-ece1779-opencloset`. Anonymous visitors can view
+dashboards; to edit, log in as `admin` with `GRAFANA_ADMIN_PASSWORD` from the Secret (Grafana's
+default `admin`/`admin` if unset). The metric names are listed in `docs/contract.md`.
 
 ## Kubernetes (DigitalOcean / DOKS)
 
@@ -199,7 +248,8 @@ openssl rand -hex 16   # -> POSTGRES_PASSWORD
 openssl rand -hex 32   # -> SECRET_KEY
 ```
 
-Postgres only reads `POSTGRES_PASSWORD` when the volume is first initialised. To change it later,
+Optionally add `GEMINI_API_KEY` (outfits otherwise use the rule-based fallback) and
+`GRAFANA_ADMIN_PASSWORD`. Postgres only reads `POSTGRES_PASSWORD` when the volume is first initialised. To change it later,
 also run `ALTER USER opencloset PASSWORD '...'` in `postgres-0`.
 
 ### Deploy with the script
@@ -260,7 +310,7 @@ curl http://<EXTERNAL-IP>/healthz             # {"status":"ok"}
 ```
 
 To redeploy after code changes, repeat steps 1–4. If only `secret.yaml` changed, apply it and run
-`D -n opencloset rollout restart deployment/web`, since pods read the Secret at startup.
+`D -n opencloset rollout restart deployment/web deployment/worker`, since pods read the Secret at startup.
 
 ### Logs and troubleshooting
 

@@ -35,15 +35,20 @@ k rollout status statefulset/postgres --timeout=180s
 k wait --for=condition=complete job/migrate --timeout=180s
 k logs job/migrate
 
-# The tag is fixed (opencloset:dev), so restart to pick up the freshly loaded image.
-echo "==> Rolling out web"
-k rollout restart deployment/web
-k rollout status deployment/web --timeout=180s
+# The tag is fixed (opencloset:dev), so restart to pick up the freshly loaded image
+# (and any ConfigMap/Secret change, since those have fixed names too).
+echo "==> Rolling out web and worker"
+k rollout restart deployment/web deployment/worker
+for d in web worker prometheus grafana; do
+  k rollout status deployment/$d --timeout=300s
+done
 k get pods,svc,pvc
 
 cat <<EOF
 
 Done. Open the app with one of:
   minikube service web -n $NS            # opens a browser (keeps a tunnel open on macOS)
-  kubectl --context $CTX -n $NS port-forward svc/web 8080:80   # then http://localhost:8080
+  kubectl --context $CTX -n $NS port-forward svc/web 8080:80       # then http://localhost:8080
+Monitoring:
+  kubectl --context $CTX -n $NS port-forward svc/grafana 3000:3000 # then http://localhost:3000
 EOF

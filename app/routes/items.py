@@ -41,10 +41,12 @@ class ItemForm:
 
     @classmethod
     def from_item(cls, item: Item) -> "ItemForm":
-        return cls(item.name, item.category, item.colour, item.material, str(item.wear_threshold))
+        threshold = "" if item.wear_threshold is None else str(item.wear_threshold)
+        return cls(item.name, item.category, item.colour, item.material, threshold)
 
     def validate(self) -> tuple[str | None, int | None]:
-        """Return (error, threshold). A blank threshold means the category default."""
+        """Return (error, threshold). A blank threshold means the category default, which is
+        None (never washed automatically) for shoes."""
         self.name = self.name.strip()
         self.colour = self.colour.strip()
         self.material = self.material.strip()

@@ -10,3 +10,6 @@ k8s/overlays/*/secret.yaml
 k8s/overlays/doks/secret_local.yaml
 /local_data
 k8s/overlays/minikube/secrets.env.example
+
+# macOS Finder metadata
+.DS_Store

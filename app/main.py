@@ -1,5 +1,6 @@
 """FastAPI application for the web role. Run with: uvicorn app.main:app"""
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -9,9 +10,11 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
+from app import metrics
 from app.auth import LoginRequired
 from app.config import get_settings
-from app.routes import accounts, items, ops, photos
+from app.db import get_engine
+from app.routes import accounts, items, laundry, ops, outfits, photos
 from app.web import render
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -20,7 +23,18 @@ SESSION_MAX_AGE = 14 * 24 * 3600
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="OpenCloset", docs_url=None, redoc_url=None, openapi_url=None)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        metrics.register_database_collector(get_engine, settings.db_volume_bytes)
+        server = metrics.start_server(settings.metrics_port)
+        yield
+        if server is not None:
+            server.shutdown()
+
+    app = FastAPI(
+        title="OpenCloset", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
+    )
 
     @app.middleware("http")
     async def same_origin_only(request: Request, call_next):
@@ -53,8 +67,11 @@ def create_app() -> FastAPI:
             return render(request, "error.html", exc.status_code, status=exc.status_code, detail=exc.detail)
         return PlainTextResponse(str(exc.detail), status_code=exc.status_code, headers=exc.headers)
 
+    # Registered last so it is the outermost middleware and times the whole request.
+    app.middleware("http")(metrics.track_requests)
+
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
-    for module in (ops, accounts, items, photos):
+    for module in (ops, accounts, items, laundry, outfits, photos):
         app.include_router(module.router)
     return app
 

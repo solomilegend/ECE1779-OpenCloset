@@ -1,0 +1,31 @@
+# Prometheus scrape configuration (mounted from the prometheus-config ConfigMap).
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # Web and worker pods in this namespace that opt in with prometheus.io/scrape: "true".
+  # Only their container port named "metrics" (9100) is scraped.
+  - job_name: opencloset-pods
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: [opencloset]
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+        regex: "true"
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_container_port_name]
+        regex: metrics
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_phase]
+        regex: Running
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+        target_label: app
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+
+  - job_name: prometheus
+    static_configs:
+      - targets: [localhost:9090]

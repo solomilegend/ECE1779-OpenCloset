@@ -15,6 +15,8 @@ TEST_DB = os.environ.get(
 )
 os.environ["DATABASE_URL"] = TEST_DB
 os.environ["SECRET_KEY"] = "test-secret-key-that-is-long-enough-123"
+os.environ["METRICS_PORT"] = "0"  # no metrics server in tests
+os.environ.pop("GEMINI_API_KEY", None)  # tests never call the real Gemini API
 
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
@@ -46,6 +48,9 @@ def migrated_db():
 
 @pytest.fixture(autouse=True)
 def clean_tables():
+    from app import weather
+
+    weather.clear_cache()
     with get_engine().begin() as conn:
         conn.execute(text(
             "TRUNCATE users, photos, items, wear_events, wash_events, outfits, outfit_items "

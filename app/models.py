@@ -99,7 +99,11 @@ class Item(Base):
     __tablename__ = "items"
     __table_args__ = (
         CheckConstraint(_in("state", ITEM_STATES), name="state"),
-        CheckConstraint(f"wear_threshold BETWEEN 1 AND {MAX_THRESHOLD}", name="wear_threshold"),
+        # NULL = never sent to the hamper automatically (shoes and outerwear by default).
+        CheckConstraint(
+            f"wear_threshold IS NULL OR wear_threshold BETWEEN 1 AND {MAX_THRESHOLD}",
+            name="wear_threshold",
+        ),
         CheckConstraint("wears_since_wash >= 0", name="wears_since_wash"),
     )
 
@@ -113,7 +117,7 @@ class Item(Base):
     colour: Mapped[str] = mapped_column(String(50), nullable=False, server_default="")
     state: Mapped[str] = mapped_column(String(16), nullable=False, server_default="clean")
     wears_since_wash: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default="0")
-    wear_threshold: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    wear_threshold: Mapped[int | None] = mapped_column(SmallInteger)
     last_worn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     photo_id: Mapped[int | None] = mapped_column(
         ForeignKey("photos.photo_id", ondelete="SET NULL")
@@ -167,7 +171,13 @@ class Outfit(Base):
     model: Mapped[str | None] = mapped_column(String(64))
     explanation: Mapped[str | None] = mapped_column(Text)
     notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set when the user wears the whole outfit, so it is only counted once.
+    worn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created()
+
+    items: Mapped[list["Item"]] = relationship(
+        secondary="outfit_items", order_by="Item.category", viewonly=True
+    )
 
 
 class OutfitItem(Base):

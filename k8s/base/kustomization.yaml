@@ -19,3 +19,5 @@ resources:
   - migrate-job.yaml
   - web-service.yaml
   - web-deployment.yaml
+  - worker-deployment.yaml
+  - monitoring

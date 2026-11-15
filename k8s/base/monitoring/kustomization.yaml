@@ -1,0 +1,23 @@
+# In-cluster monitoring: Prometheus scrapes the web and worker pods' metrics port, and
+# Grafana shows a provisioned OpenCloset dashboard. Neither is exposed publicly:
+#   kubectl -n opencloset port-forward svc/grafana 3000:3000      # http://localhost:3000
+#   kubectl -n opencloset port-forward svc/prometheus 9090:9090   # http://localhost:9090
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - prometheus.yaml
+  - grafana.yaml
+
+# Generated with a content hash in the name, so editing a file rolls the pod.
+configMapGenerator:
+  - name: prometheus-config
+    files:
+      - prometheus.yml
+  - name: grafana-provisioning
+    files:
+      - datasources.yaml=grafana/datasources.yaml
+      - dashboards.yaml=grafana/dashboards.yaml
+  - name: grafana-dashboards
+    files:
+      - opencloset.json=grafana/opencloset.json

@@ -11,7 +11,7 @@
         {% for slot in SLOTS %}
         <optgroup label="{{ slot|capitalize }}">
           {% for c in CATEGORIES.values() if c.slot == slot %}
-          <option value="{{ c.key }}" {% if c.key == form.category %}selected{% endif %}>{{ c.label }} (wash after {{ c.default_threshold }})</option>
+          <option value="{{ c.key }}" {% if c.key == form.category %}selected{% endif %}>{{ c.label }} ({{ 'wash after %d' % c.default_threshold if c.default_threshold else 'wash when you choose' }})</option>
           {% endfor %}
         </optgroup>
         {% endfor %}
@@ -19,7 +19,8 @@
     </label>
     <label>Colour <input name="colour" value="{{ form.colour }}" maxlength="50" placeholder="navy"></label>
     <label>Material <input name="material" value="{{ form.material }}" maxlength="50" placeholder="wool"></label>
-    <label>Wears before washing <input name="wear_threshold" value="{{ form.wear_threshold }}" inputmode="numeric" placeholder="category default"></label>
+    <label>Wears before washing <input name="wear_threshold" value="{{ form.wear_threshold }}" inputmode="numeric" placeholder="category default">
+      <small class="muted">Leave blank for the category default. Shoes, jackets and coats default to never: you put them in the hamper yourself.</small></label>
     <label>{{ 'Replace photo' if item and item.photo_id else 'Photo' }} <input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
     <button>{{ 'Save' if item else 'Add item' }}</button>
     {% if item %}<a href="/items/{{ item.item_id }}">Cancel</a>{% endif %}

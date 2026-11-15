@@ -22,7 +22,7 @@
       <strong>{{ item.name }}</strong>
     </a>
     <span class="muted">{{ CATEGORIES[item.category].label }}{% if item.colour %} · {{ item.colour }}{% endif %}</span>
-    <span class="state state-{{ item.state }}">{{ item.state.replace('_', ' ') }} · {{ item.wears_since_wash }}/{{ item.wear_threshold }} wears</span>
+    <span class="state state-{{ item.state }}">{{ item.state.replace('_', ' ') }} · {% if item.wear_threshold %}{{ item.wears_since_wash }}/{{ item.wear_threshold }}{% else %}{{ item.wears_since_wash }}{% endif %} wears</span>
   </li>
   {% endfor %}
 </ul>

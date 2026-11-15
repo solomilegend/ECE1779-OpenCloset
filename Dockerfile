@@ -1,7 +1,7 @@
 # One image, several roles (see docs/contract.md):
 #   web     (default CMD)  uvicorn app.main:app
 #   migrate                alembic upgrade head
-#   worker                 (coming with the job queues)
+#   worker                 python -m app.worker
 #
 # Targets: `runtime` (default, last stage) and `test` (adds pytest + tests/).
 
@@ -11,13 +11,24 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    U2NET_HOME=/app/models \
+    NUMBA_CACHE_DIR=/tmp/numba-cache \
+    HOME=/tmp
 
 WORKDIR /app
 
 # Dependencies first so code edits don't invalidate this layer.
 COPY requirements.txt .
 RUN pip install -r requirements.txt
+
+# Bake the 4.6 MB U2-Net-p model into the image so worker pods start without downloading it.
+# Importing rembg also fills numba's JIT cache (NUMBA_CACHE_DIR); hand it to the app user,
+# which must be able to write there at runtime.
+RUN python -c "from rembg import new_session; new_session('u2netp')" \
+    && chmod -R a+rX /app/models \
+    && ls -l /app/models/models/u2netp/u2netp.onnx \
+    && chown -R 10001:10001 /tmp/numba-cache
 
 # Unprivileged user; fixed UID so Kubernetes can enforce runAsNonRoot.
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app

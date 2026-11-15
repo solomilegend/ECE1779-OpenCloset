@@ -3,6 +3,7 @@
 #   config.yaml       ConfigMap patch: SECURE_COOKIES=true
 #   service.yaml      Service patch: HTTPS DigitalOcean Load Balancer
 #   statefulset.yaml  StatefulSet patch: retained DigitalOcean Volume
+#   image-pull-policy.yaml  web/worker/migrate: imagePullPolicy Always (tags may be re-pushed)
 # Redeploy with scripts/doks-deploy.sh, which builds the image and updates newTag below.
 # (`kustomize edit set image` also works but rewrites this file and drops these comments.)
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -24,3 +25,7 @@ patches:
   - path: service.yaml
   - path: statefulset.yaml
     target: {kind: StatefulSet, name: postgres}
+  - path: image-pull-policy.yaml
+    target: {kind: Deployment, name: "^(web|worker)$"}
+  - path: image-pull-policy.yaml
+    target: {kind: Job, name: migrate}

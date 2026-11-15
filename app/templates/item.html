@@ -10,11 +10,14 @@
       {% if item.colour %}<dt>Colour</dt><dd>{{ item.colour }}</dd>{% endif %}
       {% if item.material %}<dt>Material</dt><dd>{{ item.material }}</dd>{% endif %}
       <dt>State</dt><dd><span class="state state-{{ item.state }}">{{ item.state.replace('_', ' ') }}</span></dd>
-      <dt>Wears since wash</dt><dd>{{ item.wears_since_wash }} of {{ item.wear_threshold }}</dd>
+      <dt>Wears since wash</dt><dd>{% if item.wear_threshold %}{{ item.wears_since_wash }} of {{ item.wear_threshold }}{% else %}{{ item.wears_since_wash }} (you decide when to wash){% endif %}</dd>
       <dt>Last worn</dt><dd>{{ item.last_worn_at.strftime('%Y-%m-%d') if item.last_worn_at else 'Never' }}</dd>
     </dl>
     <div class="actions">
-      <a class="button" href="/items/{{ item.item_id }}/edit">Edit</a>
+      {% with next = '/items/' ~ item.item_id %}{% include "_lifecycle_actions.html" %}{% endwith %}
+    </div>
+    <div class="actions">
+      <a class="button secondary" href="/items/{{ item.item_id }}/edit">Edit</a>
       <form method="post" action="/items/{{ item.item_id }}/delete" class="inline"
             onsubmit="return confirm('Delete this item?')"><button class="danger">Delete</button></form>
     </div>

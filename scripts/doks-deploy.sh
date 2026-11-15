@@ -72,15 +72,20 @@ k wait --for=condition=complete job/migrate --timeout=300s
 k logs job/migrate --all-containers=false | tail -5
 
 # The ConfigMap and Secret have fixed names, so changing them does not restart pods on its own.
-# If they changed but the Deployment did not (no new image), restart web to pick them up.
-if grep -Eq '^(configmap/app-config|secret/app-secrets) configured' <<<"$APPLY_OUT" &&
-   ! grep -Eq '^deployment.apps/web configured' <<<"$APPLY_OUT"; then
-  step "Config or secrets changed: restarting web"
-  k rollout restart deployment/web
+# If they changed, restart each app Deployment that apply did not already roll (no new image).
+if grep -Eq '^(configmap/app-config|secret/app-secrets) configured' <<<"$APPLY_OUT"; then
+  for d in web worker; do
+    if ! grep -Eq "^deployment.apps/$d configured" <<<"$APPLY_OUT"; then
+      step "Config or secrets changed: restarting $d"
+      k rollout restart deployment/$d
+    fi
+  done
 fi
 
-step "Waiting for web rollout"
-k rollout status deployment/web --timeout=300s
+step "Waiting for rollouts"
+for d in web worker prometheus grafana; do
+  k rollout status deployment/$d --timeout=300s
+done
 k get pods -o wide
 
 # --- Smoke test ------------------------------------------------------------------------------

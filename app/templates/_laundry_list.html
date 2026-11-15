@@ -1,0 +1,6 @@
+<ul class="list">
+  {% for item in items %}
+  <li><a href="/items/{{ item.item_id }}">{{ item.name }}</a>
+    <span class="muted">{{ CATEGORIES[item.category].label }} · worn {{ item.wears_since_wash }}×</span></li>
+  {% endfor %}
+</ul>

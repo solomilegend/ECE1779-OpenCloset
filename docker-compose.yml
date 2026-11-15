@@ -1,14 +1,15 @@
-# Local stack: Postgres + one-shot migration + web.
+# Local stack: Postgres + one-shot migration + web + worker (same image, different commands).
 # Secrets come from .env (gitignored): cp .env.example .env
 #   docker compose up --build            -> http://localhost:8000
 #   docker compose --profile test run --rm test
-# The worker service will be added once the job queues land.
 
 # ${VAR:?msg} stops Compose with msg if the variable is missing from .env.
 x-app-env: &app-env
   DATABASE_URL: postgresql://opencloset:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/opencloset
   SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
   SECURE_COOKIES: ${SECURE_COOKIES:-false}
+  # Optional: without a key every outfit uses the rule-based fallback.
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
 
 services:
   db:
@@ -52,6 +53,16 @@ services:
       interval: 10s
       timeout: 3s
       retries: 3
+
+  # Photo cutouts (rembg) and queued outfits; metrics on :9100 inside the container.
+  worker:
+    image: opencloset:dev
+    command: ["python", "-m", "app.worker"]
+    environment: *app-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    stop_grace_period: 30s
 
   # Test suite against the same Postgres (uses its own opencloset_test database).
   test:

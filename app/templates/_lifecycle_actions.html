@@ -1,0 +1,10 @@
+{# Lifecycle buttons for one item; `next` is where to return afterwards. #}
+{% macro action(item, name, label, next, cls='') %}
+<form method="post" action="/items/{{ item.item_id }}/lifecycle/{{ name }}" class="inline">
+  <input type="hidden" name="next" value="{{ next }}"><button class="{{ cls }}">{{ label }}</button>
+</form>
+{% endmacro %}
+{% if item.state in ('clean', 'worn') and (item.wear_threshold is none or item.wears_since_wash < item.wear_threshold) %}{{ action(item, 'wear', 'Wear today', next) }}{% endif %}
+{% if item.state == 'worn' %}{{ action(item, 'hamper', 'To hamper', next, 'secondary') }}{% endif %}
+{% if item.state == 'in_hamper' %}{{ action(item, 'wash', 'Start wash', next) }}{% endif %}
+{% if item.state == 'washing' %}{{ action(item, 'finish', 'Clean again', next) }}{% endif %}

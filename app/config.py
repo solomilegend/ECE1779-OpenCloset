@@ -15,6 +15,15 @@ class Settings:
     secret_key: str
     secure_cookies: bool
     max_upload_bytes: int
+    # Outfit engine. Without an API key every outfit uses the rule-based fallback.
+    gemini_api_key: str | None
+    gemini_model: str
+    gemini_url: str
+    open_meteo_url: str
+    # Prometheus metrics are served on their own port so they are not public. 0 disables.
+    metrics_port: int
+    # Size of the Postgres volume, reported next to the database size.
+    db_volume_bytes: int
 
 
 def _bool(name: str, default: bool) -> bool:
@@ -37,4 +46,14 @@ def get_settings() -> Settings:
         secret_key=secret_key,
         secure_cookies=_bool("SECURE_COOKIES", False),
         max_upload_bytes=int(os.environ.get("MAX_UPLOAD_BYTES", str(10 * 1024 * 1024))),
+        gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip() or None,
+        gemini_model=os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"),
+        gemini_url=os.environ.get(
+            "GEMINI_URL", "https://generativelanguage.googleapis.com/v1beta"
+        ).rstrip("/"),
+        open_meteo_url=os.environ.get(
+            "OPEN_METEO_URL", "https://api.open-meteo.com/v1/forecast"
+        ),
+        metrics_port=int(os.environ.get("METRICS_PORT", "9100")),
+        db_volume_bytes=int(os.environ.get("DB_VOLUME_BYTES", str(5 * 1024**3))),
     )

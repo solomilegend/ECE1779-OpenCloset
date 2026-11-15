@@ -20,6 +20,10 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: web
+      # Scraped by the in-cluster Prometheus (k8s/base/monitoring) on the metrics port.
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9100"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -29,6 +33,9 @@ spec:
           ports:
             - name: http
               containerPort: 8000
+            # Not part of the web Service, so not reachable through the Load Balancer.
+            - name: metrics
+              containerPort: 9100
           envFrom:
             - configMapRef: {name: app-config}
             - secretRef: {name: app-secrets}

@@ -6,6 +6,8 @@ The database is migrated with Alembic once per run and emptied before each test.
 import io
 import os
 
+import httpx
+
 import pytest
 from PIL import Image
 from sqlalchemy import create_engine, text
@@ -18,6 +20,12 @@ os.environ["SECRET_KEY"] = "test-secret-key-that-is-long-enough-123"
 os.environ["METRICS_PORT"] = "0"  # no metrics server in tests
 os.environ.pop("GEMINI_API_KEY", None)  # tests never call the real Gemini API
 os.environ["DAILY_RUN_SECRET"] = "test-daily-run-secret"
+# Fake Discord app; tests/test_discord.py serves the API with httpx.MockTransport.
+os.environ.update({
+    "DISCORD_CLIENT_ID": "client-id", "DISCORD_CLIENT_SECRET": "client-secret",
+    "DISCORD_BOT_TOKEN": "bot-token", "DISCORD_GUILD_ID": "guild-1",
+    "DISCORD_API_URL": "https://discord.test/api", "PUBLIC_URL": "https://opencloset.test",
+})
 
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
@@ -49,9 +57,11 @@ def migrated_db():
 
 @pytest.fixture(autouse=True)
 def clean_tables():
-    from app import weather
+    from app import discord, weather
 
     weather.clear_cache()
+    discord._transport = httpx.MockTransport(  # no test may reach the real Discord
+        lambda request: httpx.Response(599, json={"message": "unexpected Discord call"}))
     with get_engine().begin() as conn:
         conn.execute(text(
             "TRUNCATE users, photos, items, wear_events, wash_events, outfits, outfit_items "

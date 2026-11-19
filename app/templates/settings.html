@@ -20,5 +20,28 @@
     </label>
     <button>Save</button>
   </form>
+
+  <section class="discord">
+    <h2>Discord</h2>
+    {% if not discord_enabled() %}
+      <p class="muted">Discord notifications aren't configured on this server.</p>
+    {% elif user.discord_user_id %}
+      <p>Linked as <strong>{{ user.discord_username or user.discord_user_id }}</strong>. Your outfit arrives
+        by DM every morning at {{ '%02d' % user.morning_hour }}:00, with laundry reminders.</p>
+      {% if user.discord_dm_error %}
+      <p class="error">DM failed: {{ user.discord_dm_error }}<br>
+        Make sure you're still in the OpenCloset Discord server and allow direct messages from its
+        members (Server → Privacy Settings), then link again.</p>
+      {% endif %}
+      <div class="actions">
+        <form method="post" action="/settings/discord/link" class="inline"><button class="secondary">Link again</button></form>
+        <form method="post" action="/settings/discord/unlink" class="inline"><button class="danger">Unlink</button></form>
+      </div>
+    {% else %}
+      <p class="muted">Get your outfit and laundry reminders as a Discord DM each morning. Linking adds you
+        to the OpenCloset Discord server so the bot can message you.</p>
+      <form method="post" action="/settings/discord/link"><button>Link Discord</button></form>
+    {% endif %}
+  </section>
 </section>
 {% endblock %}

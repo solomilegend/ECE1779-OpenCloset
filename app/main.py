@@ -16,7 +16,7 @@ from app import metrics
 from app.auth import LoginRequired
 from app.config import get_settings
 from app.db import get_engine
-from app.routes import accounts, internal, items, laundry, ops, outfits, photos
+from app.routes import accounts, discord_link, internal, items, laundry, ops, outfits, photos
 from app.web import render
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -79,7 +79,7 @@ def create_app() -> FastAPI:
     app.middleware("http")(metrics.track_requests)
 
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
-    for module in (ops, internal, accounts, items, laundry, outfits, photos):
+    for module in (ops, internal, accounts, discord_link, items, laundry, outfits, photos):
         app.include_router(module.router)
     return app
 

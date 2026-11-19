@@ -8,7 +8,8 @@
   wear; at the item's wear threshold it goes to the hamper and the app says it needs washing. The
   **Laundry** page washes the whole hamper at once. Invalid transitions return 409.
 - **Daily outfit:** an hourly DigitalOcean Function queues each user's outfit once their local
-  morning hour arrives; the worker generates it (see "Daily outfits").
+  morning hour arrives; the worker generates it (see "Daily outfits") and, if the user linked
+  Discord, DMs it with a laundry reminder (see "Discord").
 - **Today's outfit:** picks a top, bottom and shoes (plus outerwear when the forecast is cold or wet)
   from wearable items only, using Gemini when `GEMINI_API_KEY` is set and a rule-based fallback
   (least recently worn per slot) otherwise. Set a location in **Settings** for weather-aware picks
@@ -249,6 +250,33 @@ A failed run (wrong secret, site down) raises in the Function and shows as an er
 `activations list`. Locally there is no scheduler in Compose; trigger a run with
 `curl -X POST -H "X-Daily-Run-Secret: $DAILY_RUN_SECRET" http://localhost:8000/internal/daily-run`
 (the value is in `.env`). On minikube: `kubectl -n opencloset create job --from=cronjob/daily-run manual-run`.
+
+## Discord (linking and morning DMs)
+
+Users link Discord in **Settings → Link Discord**. Each daily outfit (from the DigitalOcean
+Function) is then sent as a DM with the items, explanation, weather and a laundry reminder listing
+what is in the hamper. No bot process runs: the app uses Discord's REST API only.
+
+- **Linking** is OAuth2 (`identify guilds.join`) with a single-use `state` in the signed session.
+  The callback adds the user to the OpenCloset Discord server (a bot can only DM users who share a
+  server with it), sends a welcome DM, and revokes the token. Only the Discord id and name are kept.
+- **Sending** is the worker's third queue (`app/notify.py`, `SKIP LOCKED`). Outfits requested in
+  the app are not DMed. A failed DM is retried with backoff (up to 5 tries) **without regenerating
+  the outfit**; a permanent failure (DMs blocked, left the server) stops and shows "DM failed" in
+  Settings.
+
+**Discord application setup (once):**
+
+1. Discord Developer Portal → New Application. **Bot:** Reset Token (→ `DISCORD_BOT_TOKEN`),
+   Public Bot off (set **Installation → Install Link** to None first), no privileged intents.
+2. **OAuth2:** Client Secret (→ `DISCORD_CLIENT_SECRET`); Application ID is `DISCORD_CLIENT_ID`.
+   Redirects: `https://opencloset.me/settings/discord/callback` and, for Compose,
+   `http://localhost:8000/settings/discord/callback`.
+3. Create a Discord server, add the bot with **OAuth2 → URL Generator** (scope `bot`, permission
+   **Create Invite** only, which is needed to add users to the server). Developer Mode → right-click
+   the server → Copy Server ID (→ `DISCORD_GUILD_ID`).
+4. Put the four values in `.env` (Compose) and `k8s/overlays/doks/secret.yaml` (DOKS); both are
+   gitignored. Keep "Allow direct messages from server members" on in the server's privacy settings.
 
 ## Kubernetes (DigitalOcean / DOKS)
 

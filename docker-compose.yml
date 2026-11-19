@@ -12,6 +12,12 @@ x-app-env: &app-env
   GEMINI_API_KEY: ${GEMINI_API_KEY:-}
   # Optional: enables POST /internal/daily-run (no scheduler in Compose; call it with curl).
   DAILY_RUN_SECRET: ${DAILY_RUN_SECRET:-}
+  # Optional Discord linking + DMs (redirect http://localhost:8000/settings/discord/callback).
+  DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+  DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
+  DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+  DISCORD_GUILD_ID: ${DISCORD_GUILD_ID:-}
+  PUBLIC_URL: http://localhost:8000
 
 services:
   db:

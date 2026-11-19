@@ -30,3 +30,12 @@ def pop_flashes(request: Request) -> list[str]:
 
 
 templates.env.globals["pop_flashes"] = pop_flashes
+
+
+def discord_enabled() -> bool:
+    from app.config import get_settings
+
+    return get_settings().discord_enabled
+
+
+templates.env.globals["discord_enabled"] = discord_enabled

@@ -28,7 +28,7 @@
       </li>
       {% endfor %}
     </ul>
-    <p class="muted">{{ 'Picked by Gemini' if outfit.source == 'gemini' else 'Picked by the rule-based fallback' }}{% if outfit.model and outfit.source == 'gemini' %} ({{ outfit.model }}){% endif %}.</p>
+    <p class="muted">{{ 'Picked by Gemini' if outfit.source == 'gemini' else 'Picked by the rule-based fallback' }}{% if outfit.model and outfit.source == 'gemini' %} ({{ outfit.model }}){% endif %}.{% if outfit.notified_at %} Sent to you on Discord.{% endif %}</p>
     <div class="actions">
       {% if outfit.worn_at %}
         <span class="state state-worn">Worn today</span>

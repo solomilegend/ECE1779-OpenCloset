@@ -42,6 +42,11 @@ DAILY_RUN_QUEUED = Counter(
     "opencloset_daily_run_outfits_queued_total",
     "Outfits queued by POST /internal/daily-run (DO Function or CronJob).",
 )
+DISCORD_DMS = Counter(
+    "opencloset_discord_dms_total",
+    "Discord DMs by kind (outfit, welcome) and result (sent, retry, failed).",
+    ["kind", "result"],
+)
 OUTFITS_GENERATED = Counter(
     "opencloset_outfits_generated_total",
     "Outfits generated, by source (gemini or fallback) and where (web or worker).",

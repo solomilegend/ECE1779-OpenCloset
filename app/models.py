@@ -68,6 +68,9 @@ class User(Base):
     )
     morning_hour: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default="7")
     discord_user_id: Mapped[str | None] = mapped_column(String(32))
+    discord_username: Mapped[str | None] = mapped_column(String(64))
+    # Last DM failure shown in Settings ("DM failed"); cleared by the next successful DM.
+    discord_dm_error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _created()
 
 
@@ -156,6 +159,11 @@ class Outfit(Base):
         CheckConstraint(_in("status", OUTFIT_STATUSES), name="status"),
         CheckConstraint(f"source IS NULL OR {_in('source', OUTFIT_SOURCES)}", name="source"),
         Index("ix_outfits_queue", "created_at", postgresql_where="status IN ('pending', 'processing')"),
+        Index(
+            "ix_outfits_notify_queue",
+            "notify_after",
+            postgresql_where="notify AND notified_at IS NULL AND status IN ('done', 'failed')",
+        ),
     )
 
     outfit_id: Mapped[int] = _id()
@@ -173,6 +181,11 @@ class Outfit(Base):
     notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Set when the user wears the whole outfit, so it is only counted once.
     worn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Discord notification queue: outfits from the daily run are DMed once generated.
+    # notified_at (above) marks success; failed sends retry after notify_after.
+    notify: Mapped[bool] = mapped_column(nullable=False, server_default="false")
+    notify_attempts: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default="0")
+    notify_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created()
 
     items: Mapped[list["Item"]] = relationship(

@@ -36,11 +36,18 @@ spec:
           env:
             - name: DATABASE_URL
               value: postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@$(DB_HOST):5432/$(POSTGRES_DB)
+          # Loading rembg (numba JIT) takes ~100 s on the DOKS node; the heartbeat file only
+          # appears once the loop runs. Allow up to 5 min before liveness checks begin.
+          startupProbe:
+            exec:
+              command: ["test", "-f", "/tmp/worker-heartbeat"]
+            periodSeconds: 10
+            failureThreshold: 30
+            timeoutSeconds: 5
           # The loop touches the heartbeat file on every pass; a stuck loop gets restarted.
           livenessProbe:
             exec:
               command: ["sh", "-c", "test $(( $(date +%s) - $(stat -c %Y /tmp/worker-heartbeat) )) -lt 120"]
-            initialDelaySeconds: 60
             periodSeconds: 30
             timeoutSeconds: 5
           # rembg (U2-Net-p + numba) peaks at ~700 MiB while loading and processing.

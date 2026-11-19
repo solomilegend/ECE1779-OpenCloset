@@ -1,7 +1,7 @@
 """Worker role: processes the two Postgres job queues. Run with: python -m app.worker
 
-Each loop claims at most one photo cutout, then at most one pending outfit; when both
-queues are empty it sleeps POLL_SECONDS. Several workers can run at once: claims use
+Each loop claims at most one photo cutout, one pending outfit and one due Discord notification
+(app/notify.py); when all queues are empty it sleeps POLL_SECONDS. Several workers can run at once: claims use
 SKIP LOCKED (see app/queues.py). SIGTERM finishes the current job and exits, so rolling
 updates never cut a job in half.
 
@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from app import metrics, queues
+from app import metrics, notify, queues
 from app.config import get_settings
 from app.db import get_engine
 from app.db import _session_factory as session_factory
@@ -94,11 +94,27 @@ def process_outfit() -> bool:
     return True
 
 
+def process_notification() -> bool:
+    """Claim and send one due Discord DM. Returns False if none is due."""
+    with session_factory()() as db:
+        claimed = notify.claim_notification(db)
+        if claimed is None:
+            return False
+        outfit_id, attempts = claimed
+        try:
+            notify.send_outfit_notification(db, outfit_id, attempts)
+        except Exception:  # unexpected: the lease expires and it is retried later
+            db.rollback()
+            log.exception("notification for outfit %d attempt %d crashed", outfit_id, attempts)
+    return True
+
+
 def run_once(remover: Remover) -> bool:
-    """One pass over both queues. Returns True if any job was processed."""
+    """One pass over the three queues. Returns True if any job was processed."""
     did_photo = process_photo(remover)
     did_outfit = process_outfit()
-    return did_photo or did_outfit
+    did_notify = process_notification()
+    return did_photo or did_outfit or did_notify
 
 
 def main() -> None:

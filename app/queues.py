@@ -118,12 +118,13 @@ def enqueue_daily(db: Session, now: datetime) -> int:
     Users who already have an outfit for their local date (from an earlier run or an on-demand
     request) are skipped by UNIQUE(user_id, date), so hourly calls, retries and a late
     catch-up run never create duplicates. Users with no clothes are skipped.
+    These outfits have notify = true, so the worker DMs them once generated (app/notify.py).
     Returns the number of outfits queued.
     """
     queued = db.execute(
         text("""
-            INSERT INTO outfits (user_id, date, status)
-            SELECT u.user_id, (CAST(:now AS timestamptz) AT TIME ZONE u.timezone)::date, 'pending'
+            INSERT INTO outfits (user_id, date, status, notify)
+            SELECT u.user_id, (CAST(:now AS timestamptz) AT TIME ZONE u.timezone)::date, 'pending', true
             FROM users u
             WHERE extract(hour FROM CAST(:now AS timestamptz) AT TIME ZONE u.timezone) >= u.morning_hour
               AND EXISTS (SELECT 1 FROM items i WHERE i.user_id = u.user_id)

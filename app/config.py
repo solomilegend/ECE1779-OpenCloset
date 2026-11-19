@@ -26,6 +26,19 @@ class Settings:
     db_volume_bytes: int
     # Shared secret for POST /internal/daily-run (DO Function / CronJob). None disables it.
     daily_run_secret: str | None
+    # Discord linking and DMs; all four must be set to enable them (see discord_enabled).
+    discord_client_id: str | None
+    discord_client_secret: str | None
+    discord_bot_token: str | None
+    discord_guild_id: str | None
+    discord_api_url: str
+    # Base URL for links in Discord messages, e.g. https://opencloset.me
+    public_url: str
+
+    @property
+    def discord_enabled(self) -> bool:
+        return all((self.discord_client_id, self.discord_client_secret,
+                    self.discord_bot_token, self.discord_guild_id))
 
 
 def _bool(name: str, default: bool) -> bool:
@@ -33,6 +46,10 @@ def _bool(name: str, default: bool) -> bool:
     if raw is None:
         return default
     return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _optional(name: str) -> str | None:
+    return os.environ.get(name, "").strip() or None
 
 
 @lru_cache
@@ -60,4 +77,10 @@ def get_settings() -> Settings:
         metrics_port=int(os.environ.get("METRICS_PORT", "9100")),
         db_volume_bytes=int(os.environ.get("DB_VOLUME_BYTES", str(5 * 1024**3))),
         daily_run_secret=os.environ.get("DAILY_RUN_SECRET", "").strip() or None,
+        discord_client_id=_optional("DISCORD_CLIENT_ID"),
+        discord_client_secret=_optional("DISCORD_CLIENT_SECRET"),
+        discord_bot_token=_optional("DISCORD_BOT_TOKEN"),
+        discord_guild_id=_optional("DISCORD_GUILD_ID"),
+        discord_api_url=os.environ.get("DISCORD_API_URL", "https://discord.com/api/v10").rstrip("/"),
+        public_url=os.environ.get("PUBLIC_URL", "http://localhost:8000").rstrip("/"),
     )

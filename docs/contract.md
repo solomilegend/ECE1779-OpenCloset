@@ -11,7 +11,7 @@ U²-Net-p model is baked in (`U2NET_HOME=/app/models`), so pods never download i
 | Role    | Command                            | Notes                                              |
 | ------- | ---------------------------------- | -------------------------------------------------- |
 | web     | default `CMD` (uvicorn, port 8000) | trusts `X-Forwarded-*` from the LB                 |
-| worker  | `python -m app.worker`             | photo cutouts + pending outfits; ~550–700 MiB RAM  |
+| worker  | `python -m app.worker`             | photo cutouts, pending outfits, Discord DMs; ~550–700 MiB RAM |
 | migrate | `alembic upgrade head`             | run once per rollout (Job / Compose)               |
 
 The `test` build target adds pytest and `tests/`; its default command runs the suite.
@@ -32,6 +32,9 @@ The `test` build target adds pytest and `tests/`; its default command runs the s
 | `WORKER_POLL_SECONDS`  | no       | `2`                | worker sleep when both queues are empty                     |
 | `LOG_LEVEL`            | no       | `INFO`             | app log level (web and worker)                              |
 | `DAILY_RUN_SECRET`     | no       | empty              | shared secret for `POST /internal/daily-run`; empty → 503   |
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID` | no | empty | Discord linking + DMs; all four enable it |
+| `DISCORD_API_URL`      | no       | Discord API v10    | overridable for tests                                       |
+| `PUBLIC_URL`           | no       | `http://localhost:8000` | base URL for links in Discord DMs                      |
 
 On Kubernetes, `DATABASE_URL` is composed in the pod spec from `POSTGRES_USER`, `POSTGRES_DB`,
 `DB_HOST` (ConfigMap `app-config`) and `POSTGRES_PASSWORD` (Secret `app-secrets`), so the password
@@ -65,5 +68,6 @@ daily-run CronJob when it is enabled); optional `GEMINI_API_KEY`, `GRAFANA_ADMIN
 | `opencloset_job_duration_seconds` | histogram | queue | worker |
 | `opencloset_outfits_generated_total` | counter | source, where (web/worker) | web, worker |
 | `opencloset_daily_run_outfits_queued_total` | counter | | web |
+| `opencloset_discord_dms_total` | counter | kind (outfit/welcome), result (sent/retry/failed) | web, worker |
 
 Database gauges are identical on every web pod; aggregate them with `max()`.

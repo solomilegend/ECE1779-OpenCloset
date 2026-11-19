@@ -1,4 +1,4 @@
-# DigitalOcean Kubernetes overlay. Setup and deploy steps: README.md, "Kubernetes (DigitalOcean / DOKS)".
+# DigitalOcean Kubernetes overlay. Setup and deploy steps: USER_MANUAL.md, "Kubernetes (DigitalOcean / DOKS)".
 #   secret.yaml       Secret app-secrets (gitignored; template: secret.example.yaml)
 #   config.yaml       ConfigMap patch: SECURE_COOKIES=true
 #   service.yaml      Service patch: HTTPS DigitalOcean Load Balancer

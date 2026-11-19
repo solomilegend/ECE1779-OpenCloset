@@ -147,11 +147,43 @@ def test_ask_gemini_request_and_parsing(monkeypatch):
     assert engine.ask_gemini("prompt") == {"item_ids": [1, 3, 4], "explanation": "ok"}
     assert seen["url"].endswith(":generateContent") and seen["headers"]["x-goog-api-key"] == "k"
     assert seen["body"]["generationConfig"]["responseMimeType"] == "application/json"
+    assert seen["body"]["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 0}
+    assert "/models/gemini-3.8-flash:" in seen["url"]  # the default model
 
     monkeypatch.setattr(engine.httpx, "post", lambda *a, **k: httpx.Response(
         429, request=httpx.Request("POST", "http://x")))
-    with pytest.raises(engine.GeminiUnavailable):
+    with pytest.raises(engine.GeminiUnavailable, match="HTTP 429"):
         engine.ask_gemini("prompt")
+
+
+def test_gemini_http_error_includes_googles_message(monkeypatch):
+    monkeypatch.setattr(engine, "get_settings", lambda: replace(get_settings(), gemini_api_key="k"))
+    retired = {"error": {"code": 404, "status": "NOT_FOUND",
+                         "message": "This model models/gemini-2.5-flash is no longer available."}}
+    monkeypatch.setattr(engine.httpx, "post", lambda *a, **k: httpx.Response(
+        404, json=retired, request=httpx.Request("POST", "http://x")))
+    with pytest.raises(engine.GeminiUnavailable) as info:
+        engine.ask_gemini("prompt")
+    assert str(info.value) == (
+        "HTTP 404 Not Found: This model models/gemini-2.5-flash is no longer available."
+    )
+    assert "k" not in str(info.value).split(":")[0]  # the key is never part of the message
+
+
+def test_unavailable_gemini_logs_a_warning(gemini, caplog):
+    gemini(engine.GeminiUnavailable("HTTP 404 Not Found: model retired"))
+    with caplog.at_level("INFO", logger="app.engine"):
+        assert engine.choose(WARDROBE, WARM).source == "fallback"
+    [record] = [r for r in caplog.records if r.name == "app.engine"]
+    assert record.levelname == "WARNING"
+    assert "HTTP 404 Not Found: model retired" in record.getMessage()
+    assert "gemini-3.8-flash" in record.getMessage()
+
+
+def test_missing_key_is_not_a_warning(caplog):
+    with caplog.at_level("INFO", logger="app.engine"):
+        assert engine.choose(WARDROBE, WARM).source == "fallback"
+    assert [r.levelname for r in caplog.records if r.name == "app.engine"] == ["INFO"]
 
 
 def test_ask_gemini_without_key_is_unavailable():

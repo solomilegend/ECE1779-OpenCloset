@@ -6,7 +6,8 @@
 #
 # Alerts target the cluster's node tag (k8s:<cluster-id>), not individual droplets, so nodes
 # replaced by upgrades or auto-repair stay covered. Safe to re-run: a policy whose
-# description already exists is skipped. Emails must belong to members of the DO team.
+# description already exists is skipped. Emails must be verified emails of DigitalOcean team
+# members (`doctl account get` shows yours); others fail with "email is not verified".
 # Alert policies are free.
 set -euo pipefail
 

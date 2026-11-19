@@ -38,6 +38,10 @@ JOB_DURATION = Histogram(
     ["queue"],
     buckets=(0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 40, 60),
 )
+DAILY_RUN_QUEUED = Counter(
+    "opencloset_daily_run_outfits_queued_total",
+    "Outfits queued by POST /internal/daily-run (DO Function or CronJob).",
+)
 OUTFITS_GENERATED = Counter(
     "opencloset_outfits_generated_total",
     "Outfits generated, by source (gemini or fallback) and where (web or worker).",

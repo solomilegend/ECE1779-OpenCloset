@@ -38,7 +38,23 @@ class NoOutfit(Exception):
 
 
 class GeminiUnavailable(Exception):
-    """Not configured, network error, HTTP error (including 429 over quota)."""
+    """Network error or HTTP error from Gemini (404 retired model, 400/403 bad key, 429 quota)."""
+
+
+class GeminiNotConfigured(GeminiUnavailable):
+    """No GEMINI_API_KEY: the fallback is the intended behaviour, not an error."""
+
+
+def _describe_http_error(exc: httpx.HTTPError) -> str:
+    """'HTTP 404 Not Found: <Google's error message>' or the transport error. Never the key."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        response = exc.response
+        try:
+            message = response.json()["error"]["message"]
+        except (ValueError, KeyError, TypeError):
+            message = response.text[:300]
+        return f"HTTP {response.status_code} {response.reason_phrase}: {message}"
+    return f"{type(exc).__name__}: {exc}"
 
 
 @dataclass(frozen=True)
@@ -183,7 +199,7 @@ def ask_gemini(prompt: str) -> dict[str, Any]:
     """One Gemini call. Raises GeminiUnavailable on transport/HTTP errors, ValueError on bad JSON."""
     settings = get_settings()
     if not settings.gemini_api_key:
-        raise GeminiUnavailable("GEMINI_API_KEY is not set")
+        raise GeminiNotConfigured("GEMINI_API_KEY is not set")
     try:
         response = httpx.post(
             f"{settings.gemini_url}/models/{settings.gemini_model}:generateContent",
@@ -194,13 +210,18 @@ def ask_gemini(prompt: str) -> dict[str, Any]:
                     "responseMimeType": "application/json",
                     "responseSchema": RESPONSE_SCHEMA,
                     "temperature": 0.7,
+                    # Measured on gemini-3.8-flash (Nov 2026, 3 runs each): accepted, but thinking
+                    # is reduced rather than disabled (~230 vs ~580 thinking tokens) and the median
+                    # response time drops from 7.5 s to 3.8 s, with every answer still valid.
+                    # (thinkingLevel "minimal" is rejected by this model with HTTP 400.)
+                    "thinkingConfig": {"thinkingBudget": 0},
                 },
             },
             timeout=GEMINI_TIMEOUT_S,
         )
         response.raise_for_status()
     except httpx.HTTPError as exc:
-        raise GeminiUnavailable(str(exc)) from exc
+        raise GeminiUnavailable(_describe_http_error(exc)) from exc
     try:
         text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
         answer = json.loads(text)
@@ -252,8 +273,12 @@ def choose(candidates: list[Candidate], forecast: dict | None) -> Choice:
     for attempt in (1, 2):  # the first answer plus one retry
         try:
             answer = ask_gemini(build_prompt(candidates, forecast, slots, problem))
+        except GeminiNotConfigured as exc:
+            log.info("Gemini not configured, using fallback: %s", exc)
+            break
         except GeminiUnavailable as exc:
-            log.info("Gemini unavailable, using fallback: %s", exc)
+            # WARNING so a retired model, bad key or exhausted quota shows up in kubectl logs.
+            log.warning("Gemini (%s) unavailable, using fallback: %s", model, exc)
             break
         except ValueError as exc:
             problem = str(exc)

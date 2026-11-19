@@ -17,6 +17,7 @@ os.environ["DATABASE_URL"] = TEST_DB
 os.environ["SECRET_KEY"] = "test-secret-key-that-is-long-enough-123"
 os.environ["METRICS_PORT"] = "0"  # no metrics server in tests
 os.environ.pop("GEMINI_API_KEY", None)  # tests never call the real Gemini API
+os.environ["DAILY_RUN_SECRET"] = "test-daily-run-secret"
 
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402

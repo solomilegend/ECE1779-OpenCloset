@@ -16,6 +16,11 @@ if [[ ! -f "$OVERLAY/secrets.env" ]]; then
   printf 'POSTGRES_PASSWORD=%s\nSECRET_KEY=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" \
     > "$OVERLAY/secrets.env"
 fi
+# Older secrets.env files predate the daily-run CronJob, which needs this key.
+if ! grep -q '^DAILY_RUN_SECRET=' "$OVERLAY/secrets.env"; then
+  echo "Adding a random DAILY_RUN_SECRET to $OVERLAY/secrets.env"
+  printf 'DAILY_RUN_SECRET=%s\n' "$(openssl rand -hex 32)" >> "$OVERLAY/secrets.env"
+fi
 
 minikube status -p "$CTX" >/dev/null || minikube start -p "$CTX"
 

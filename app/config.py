@@ -24,6 +24,8 @@ class Settings:
     metrics_port: int
     # Size of the Postgres volume, reported next to the database size.
     db_volume_bytes: int
+    # Shared secret for POST /internal/daily-run (DO Function / CronJob). None disables it.
+    daily_run_secret: str | None
 
 
 def _bool(name: str, default: bool) -> bool:
@@ -47,7 +49,8 @@ def get_settings() -> Settings:
         secure_cookies=_bool("SECURE_COOKIES", False),
         max_upload_bytes=int(os.environ.get("MAX_UPLOAD_BYTES", str(10 * 1024 * 1024))),
         gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip() or None,
-        gemini_model=os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"),
+        # gemini-2.5-flash is no longer available to new API keys (HTTP 404).
+        gemini_model=os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"),
         gemini_url=os.environ.get(
             "GEMINI_URL", "https://generativelanguage.googleapis.com/v1beta"
         ).rstrip("/"),
@@ -56,4 +59,5 @@ def get_settings() -> Settings:
         ),
         metrics_port=int(os.environ.get("METRICS_PORT", "9100")),
         db_volume_bytes=int(os.environ.get("DB_VOLUME_BYTES", str(5 * 1024**3))),
+        daily_run_secret=os.environ.get("DAILY_RUN_SECRET", "").strip() or None,
     )

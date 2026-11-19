@@ -7,6 +7,8 @@
 - **Lifecycle:** each item moves `clean → worn → in_hamper → washing → clean`. "Wear today" counts a
   wear; at the item's wear threshold it goes to the hamper and the app says it needs washing. The
   **Laundry** page washes the whole hamper at once. Invalid transitions return 409.
+- **Daily outfit:** an hourly DigitalOcean Function queues each user's outfit once their local
+  morning hour arrives; the worker generates it (see "Daily outfits").
 - **Today's outfit:** picks a top, bottom and shoes (plus outerwear when the forecast is cold or wet)
   from wearable items only, using Gemini when `GEMINI_API_KEY` is set and a rule-based fallback
   (least recently worn per slot) otherwise. Set a location in **Settings** for weather-aware picks
@@ -173,7 +175,8 @@ kubectl config use-context <your-doks-context>   # switch back to DOKS when done
 ## Monitoring
 
 **DigitalOcean alerts (node CPU, memory, disk).** Create the alert policies once (safe to re-run;
-existing ones are skipped). Emails must belong to members of the DigitalOcean team:
+existing ones are skipped). Emails must be verified emails of DigitalOcean team members
+(`doctl account get` shows yours; any other address fails with "email is not verified"):
 
 ```bash
 ALERT_EMAILS=you@example.com,teammate@example.com ./scripts/do-alerts.sh
@@ -198,6 +201,54 @@ kubectl -n opencloset port-forward svc/prometheus 9090:9090   # http://localhost
 Add `--context minikube` or `--context do-tor1-ece1779-opencloset`. Anonymous visitors can view
 dashboards; to edit, log in as `admin` with `GRAFANA_ADMIN_PASSWORD` from the Secret (Grafana's
 default `admin`/`admin` if unset). The metric names are listed in `docs/contract.md`.
+
+## Daily outfits (DigitalOcean Function)
+
+Each morning every user gets an outfit without opening the app:
+
+```
+DO Function (hourly, functions/) --HTTPS POST /internal/daily-run--> web pod --> outfits (pending)
+                                     X-Daily-Run-Secret header                       |
+                                                              worker (SKIP LOCKED) <--+--> Gemini / fallback
+```
+
+- The **Function** is stateless and has no database credentials: it only POSTs to
+  `https://opencloset.me/internal/daily-run` with the shared secret `DAILY_RUN_SECRET`.
+- The **endpoint** queues a `pending` outfit for every user whose local `morning_hour` (Settings)
+  has arrived and returns `202` immediately, so nothing waits on Gemini. `UNIQUE(user_id, date)`
+  makes repeated or retried calls harmless; users who already asked for today's outfit keep it.
+- The **worker** generates the queued outfits.
+- **Fallback:** the `daily-run` CronJob calls the same endpoint from inside the cluster. It is
+  suspended on DOKS (the Function is the scheduler) and enabled on minikube. If the Function is
+  unavailable: `kubectl -n opencloset patch cronjob daily-run -p '{"spec":{"suspend":false}}'`.
+
+**Set up on DigitalOcean (once).** The Function uses the same secret as the app:
+
+```bash
+SECRET=$(openssl rand -hex 32)
+# 1. App side: add  DAILY_RUN_SECRET: "<SECRET>"  under stringData in k8s/overlays/doks/secret.yaml,
+#    then redeploy (./scripts/doks-deploy.sh) so the web pods have it.
+# 2. Function side:
+cp functions/.env.example functions/.env          # set DAILY_RUN_SECRET=<SECRET> (gitignored)
+doctl serverless install                          # once per machine: the Functions plugin
+doctl serverless namespaces create --label opencloset --region tor1
+doctl serverless connect opencloset
+doctl serverless deploy functions                 # deploys the function and its hourly trigger
+```
+
+**Check it:**
+
+```bash
+doctl serverless functions invoke opencloset/daily-run      # run once now: {"status": 202, "queued": n}
+doctl serverless activations list --limit 5                 # hourly runs and their status
+doctl serverless activations logs --function opencloset/daily-run --limit 3
+doctl serverless triggers list                              # the hourly schedule
+```
+
+A failed run (wrong secret, site down) raises in the Function and shows as an error in
+`activations list`. Locally there is no scheduler in Compose; trigger a run with
+`curl -X POST -H "X-Daily-Run-Secret: $DAILY_RUN_SECRET" http://localhost:8000/internal/daily-run`
+(the value is in `.env`). On minikube: `kubectl -n opencloset create job --from=cronjob/daily-run manual-run`.
 
 ## Kubernetes (DigitalOcean / DOKS)
 

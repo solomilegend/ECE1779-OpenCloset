@@ -44,6 +44,12 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/imagePullPolicy
         value: Never
+  # No DO Function locally: the CronJob is the daily-run scheduler on minikube.
+  - target: {kind: CronJob, name: daily-run}
+    patch: |-
+      - op: replace
+        path: /spec/suspend
+        value: false
   - target: {kind: Job, name: migrate}
     patch: |-
       - op: add

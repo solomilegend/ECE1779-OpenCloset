@@ -1,0 +1,50 @@
+# Fallback scheduler for the daily outfits (proposal 2.7.1): calls the same endpoint as the
+# DigitalOcean Function, from inside the cluster.
+# - Suspended in the base: on DOKS the DO Function is the scheduler. If the Function is
+#   unavailable, unsuspend it:
+#     kubectl -n opencloset patch cronjob daily-run -p '{"spec":{"suspend":false}}'
+# - Enabled in the minikube overlay (there is no DO Function locally).
+# Running both at once is harmless: the endpoint is idempotent (UNIQUE(user_id, date)).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: daily-run
+  labels:
+    app.kubernetes.io/name: daily-run
+spec:
+  schedule: "5 * * * *"   # hourly, 5 minutes past (the Function runs on the hour)
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 120
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: daily-run
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 100   # curl_user in the curlimages/curl image
+          containers:
+            - name: daily-run
+              image: curlimages/curl:8.11.1
+              env:
+                - name: DAILY_RUN_SECRET
+                  valueFrom:
+                    secretKeyRef: {name: app-secrets, key: DAILY_RUN_SECRET}
+              # Plain HTTP to the web Service inside the cluster (TLS ends at the Load Balancer).
+              command:
+                - sh
+                - -c
+                - >-
+                  curl -fsS --max-time 30 -X POST
+                  -H "X-Daily-Run-Secret: $DAILY_RUN_SECRET"
+                  http://web/internal/daily-run
+              resources:
+                requests: {cpu: 10m, memory: 16Mi}
+                limits: {cpu: 100m, memory: 64Mi}

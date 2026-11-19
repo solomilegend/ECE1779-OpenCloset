@@ -42,6 +42,7 @@ FROM base AS test
 COPY requirements-dev.txt pytest.ini ./
 RUN pip install -r requirements-dev.txt
 COPY tests ./tests
+COPY functions ./functions
 USER 10001
 CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
 

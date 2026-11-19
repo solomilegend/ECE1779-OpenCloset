@@ -13,3 +13,7 @@ k8s/overlays/minikube/secrets.env.example
 
 # macOS Finder metadata
 .DS_Store
+
+# DigitalOcean Functions deploy-time values
+functions/.env
+functions/.deployed

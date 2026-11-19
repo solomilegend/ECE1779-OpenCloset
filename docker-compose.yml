@@ -10,6 +10,8 @@ x-app-env: &app-env
   SECURE_COOKIES: ${SECURE_COOKIES:-false}
   # Optional: without a key every outfit uses the rule-based fallback.
   GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  # Optional: enables POST /internal/daily-run (no scheduler in Compose; call it with curl).
+  DAILY_RUN_SECRET: ${DAILY_RUN_SECRET:-}
 
 services:
   db:

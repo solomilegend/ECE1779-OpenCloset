@@ -6,3 +6,5 @@ metadata:
   name: app-config
 data:
   SECURE_COOKIES: "true"
+  # Same as the app default; pinned here so a future default change is a deliberate deploy.
+  GEMINI_MODEL: "gemini-3.8-flash"

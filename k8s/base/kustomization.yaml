@@ -20,4 +20,5 @@ resources:
   - web-service.yaml
   - web-deployment.yaml
   - worker-deployment.yaml
+  - daily-run-cronjob.yaml
   - monitoring

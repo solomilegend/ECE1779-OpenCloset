@@ -1,5 +1,7 @@
 """FastAPI application for the web role. Run with: uvicorn app.main:app"""
 
+import logging
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -14,7 +16,7 @@ from app import metrics
 from app.auth import LoginRequired
 from app.config import get_settings
 from app.db import get_engine
-from app.routes import accounts, items, laundry, ops, outfits, photos
+from app.routes import accounts, internal, items, laundry, ops, outfits, photos
 from app.web import render
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -23,6 +25,12 @@ SESSION_MAX_AGE = 14 * 24 * 3600
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    # uvicorn configures only its own loggers; without this, app warnings (e.g. Gemini errors)
+    # would be printed without level or logger name. No-op if logging is already configured.
+    logging.basicConfig(
+        level=os.environ.get("LOG_LEVEL", "INFO"),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -71,7 +79,7 @@ def create_app() -> FastAPI:
     app.middleware("http")(metrics.track_requests)
 
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
-    for module in (ops, accounts, items, laundry, outfits, photos):
+    for module in (ops, internal, accounts, items, laundry, outfits, photos):
         app.include_router(module.router)
     return app
 

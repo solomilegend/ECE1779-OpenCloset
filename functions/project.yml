@@ -1,0 +1,28 @@
+# DigitalOcean Functions project: an hourly trigger for OpenCloset's daily outfits.
+#   doctl serverless deploy functions          (from the repo root; reads functions/.env)
+#
+# The function is stateless and holds no database credentials: it only POSTs to
+# DAILY_RUN_URL with the shared secret. The DAILY_RUN_* placeholders below are filled from
+# functions/.env at deploy time (doctl substitutes them everywhere, comments included)
+# (template: .env.example; the real file is gitignored).
+packages:
+  - name: opencloset
+    shared: false
+    environment:
+      DAILY_RUN_URL: "${DAILY_RUN_URL}"
+      DAILY_RUN_SECRET: "${DAILY_RUN_SECRET}"
+    functions:
+      - name: daily-run
+        runtime: python:default
+        # Not a web function: it can only be invoked by its trigger or an authenticated doctl.
+        web: false
+        limits:
+          timeout: 30000   # ms; the endpoint answers 202 within a second
+          memory: 128      # MB
+        triggers:
+          - name: hourly
+            sourceType: scheduler
+            sourceDetails:
+              # Every hour on the hour (UTC). The app compares each user's local hour with
+              # their morning_hour, so one hourly schedule serves every time zone.
+              cron: "0 * * * *"

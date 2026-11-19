@@ -12,7 +12,7 @@ import logging
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -109,6 +109,31 @@ def claim_outfit(db: Session) -> tuple[int, int] | None:
     )
     db.commit()
     return row.outfit_id, attempts
+
+
+def enqueue_daily(db: Session, now: datetime) -> int:
+    """Daily run: queue today's outfit for every user whose local morning hour has arrived.
+
+    One idempotent statement. "Today" and "the hour" are computed in each user's own time zone.
+    Users who already have an outfit for their local date (from an earlier run or an on-demand
+    request) are skipped by UNIQUE(user_id, date), so hourly calls, retries and a late
+    catch-up run never create duplicates. Users with no clothes are skipped.
+    Returns the number of outfits queued.
+    """
+    queued = db.execute(
+        text("""
+            INSERT INTO outfits (user_id, date, status)
+            SELECT u.user_id, (CAST(:now AS timestamptz) AT TIME ZONE u.timezone)::date, 'pending'
+            FROM users u
+            WHERE extract(hour FROM CAST(:now AS timestamptz) AT TIME ZONE u.timezone) >= u.morning_hour
+              AND EXISTS (SELECT 1 FROM items i WHERE i.user_id = u.user_id)
+            ON CONFLICT (user_id, date) DO NOTHING
+            RETURNING outfit_id
+        """),
+        {"now": now},
+    ).all()
+    db.commit()
+    return len(queued)
 
 
 class OutfitBusy(Exception):

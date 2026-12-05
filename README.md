@@ -210,10 +210,10 @@ The full guide, with every command, troubleshooting tips and tear-down steps, is
 
 Settings come from environment variables (see `docs/contract.md`). Templates are provided and the real files are git-ignored:
 
-- `.env.example` → `.env` for Docker Compose
+- `.env` for Docker Compose
 - `k8s/overlays/minikube/secrets.env` for minikube
 - `k8s/overlays/doks/secret.example.yaml` → `secret.yaml` for DOKS (quote every value)
-- `functions/.env.example` → `functions/.env` for the DigitalOcean Function
+- `functions/.env` for the DigitalOcean Function
 
 The app runs without optional keys: without `GEMINI_API_KEY` it uses the rule-based recommender, and without the `DISCORD_*` values Discord linking is hidden.
 
@@ -224,7 +224,6 @@ PostgreSQL 18 holds all data, including photos (stored as bytes, at most 800 px)
 ### Run and test locally
 
 ```bash
-cp .env.example .env                       # then fill in SECRET_KEY and POSTGRES_PASSWORD
 docker compose up --build                  # db, migrations, web on http://localhost:8000, worker
 docker compose --profile test run --rm --build test   # the pytest suite against Postgres
 ```

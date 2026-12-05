@@ -70,7 +70,8 @@ Manifests live in `k8s/` as a Kustomize `base/` (one file per resource, e.g. `we
 | `StatefulSet/postgres` + headless `Service/postgres` | single-replica Postgres; PVC `data-postgres-0` (5 GiB, RWO), kept when the StatefulSet is deleted |
 | `Job/migrate` | `alembic upgrade head` before the web rollout |
 | `Deployment/web` (3 replicas) + `Service/web` | stateless web tier with `/healthz` probes, resource limits, rolling updates |
-| `Deployment/worker` (1 replica) | photo cutouts and queued outfits; heartbeat liveness probe |
+| `Deployment/worker` (1 replica) | photo cutouts, queued outfits and Discord DMs; startup probe (model load takes up to ~2 min) and heartbeat liveness probe |
+| `CronJob/daily-run` | hourly call to `/internal/daily-run`; enabled on minikube, suspended on DOKS (see Daily outfits) |
 | `monitoring/`: `Deployment/prometheus`, `Deployment/grafana` | in-cluster metrics and the provisioned OpenCloset dashboard (see Monitoring) |
 | `ConfigMap/app-config`, `Secret/app-secrets` | settings; the Secret is generated from the gitignored `secrets.env` |
 
@@ -119,14 +120,16 @@ minikube image load opencloset:dev
 ```
 
 **3. Apply the manifests.** Creates the namespace, ConfigMap, Secret, Postgres StatefulSet and PVC,
-migration Job, and web Deployment and Service.
+migration Job, web Deployment and Service, worker Deployment, the `daily-run` CronJob, and the
+monitoring stack.
 
 ```bash
 kubectl apply -k k8s/overlays/minikube
 ```
 
-**4. Wait for Postgres and the migrations.** The log should end with
-`Running upgrade -> 0001, Initial schema...`.
+**4. Wait for Postgres and the migrations.** On a fresh database the log runs every migration and
+ends with the latest one (currently `Running upgrade 0004 -> 0005, Discord linking details ...`);
+on an up-to-date database it shows no `Running upgrade` line.
 
 ```bash
 kubectl -n opencloset rollout status statefulset/postgres
@@ -134,11 +137,13 @@ kubectl -n opencloset wait --for=condition=complete job/migrate --timeout=180s
 kubectl -n opencloset logs job/migrate
 ```
 
-**5. Wait for the web pods.** Expect `postgres-0` and 3 `web-…` pods `Running`, `migrate-…`
-`Completed`, and PVC `data-postgres-0` `Bound`.
+**5. Wait for the app pods.** Expect `postgres-0`, 3 `web-…`, `worker-…`, `prometheus-…` and
+`grafana-…` pods `Running`, `migrate-…` `Completed`, and PVC `data-postgres-0` `Bound`. The worker
+can take up to ~2 minutes to become ready while it loads the background-removal model.
 
 ```bash
 kubectl -n opencloset rollout status deployment/web
+kubectl -n opencloset rollout status deployment/worker --timeout=300s
 kubectl -n opencloset get pods,svc,pvc
 ```
 
@@ -286,9 +291,11 @@ The `k8s/overlays/doks` overlay deploys the same base to the `ece1779-opencloset
 | Setting | DOKS overlay |
 | --- | --- |
 | Postgres volume | 5 GiB DigitalOcean Volume, storage class `do-block-storage-retain` (the volume outlives the PVC) |
-| Web Service | `LoadBalancer` (DigitalOcean Load Balancer `opencloset`, health check on `/healthz`) |
-| Image | `registry.digitalocean.com/opencloset/opencloset:<tag>`, pushed to DigitalOcean Container Registry |
+| Web Service | HTTPS `LoadBalancer` (DigitalOcean Load Balancer `opencloset`, type `REGIONAL`, Let's Encrypt certificate, HTTP → HTTPS redirect, health check on `/healthz`); see HTTPS below |
+| Image | `registry.digitalocean.com/opencloset/opencloset:<tag>`, pushed to DigitalOcean Container Registry; web/worker/migrate use `imagePullPolicy: Always`, so a re-pushed tag is pulled after a `rollout restart` |
+| Config | `config.yaml`: `SECURE_COOKIES=true`, `GEMINI_MODEL`, `PUBLIC_URL=https://opencloset.me` |
 | Secrets | `k8s/overlays/doks/secret.yaml` (gitignored; template `secret.example.yaml`) |
+| Daily run | DigitalOcean Function (see Daily outfits); the `daily-run` CronJob stays suspended |
 
 Prerequisites: Docker Desktop with buildx, `doctl` (authenticated with `doctl auth init`), `kubectl`
 and `kustomize` (`brew install doctl kubectl kustomize`).
@@ -317,19 +324,31 @@ doctl kubernetes cluster registry add ece1779-opencloset          # once per tea
 doctl registry login
 ```
 
-**3. Secrets.** Copy the template and replace both values (hex keeps the password URL-safe, since it
+**3. Secrets.** Copy the template and fill in the values (hex keeps the password URL-safe, since it
 is embedded in `DATABASE_URL`). Share the values with your teammate out of band; never commit
 `secret.yaml`.
 
 ```bash
 cp k8s/overlays/doks/secret.example.yaml k8s/overlays/doks/secret.yaml
 openssl rand -hex 16   # -> POSTGRES_PASSWORD
-openssl rand -hex 32   # -> SECRET_KEY
+openssl rand -hex 32   # -> SECRET_KEY, and again for DAILY_RUN_SECRET (also in functions/.env)
 ```
 
-Optionally add `GEMINI_API_KEY` (outfits otherwise use the rule-based fallback) and
-`GRAFANA_ADMIN_PASSWORD`. Postgres only reads `POSTGRES_PASSWORD` when the volume is first initialised. To change it later,
-also run `ALTER USER opencloset PASSWORD '...'` in `postgres-0`.
+Optional: `GEMINI_API_KEY` (outfits otherwise use the rule-based fallback), the four `DISCORD_*`
+values (see Discord) and `GRAFANA_ADMIN_PASSWORD`.
+
+**Quote every value**, e.g. `DISCORD_GUILD_ID: "1572977069791514714"`. An unquoted number is read
+as an integer and `kubectl apply` rejects the whole Secret ("cannot convert int64 to string"), and
+that error message prints the Secret's values. Check before applying:
+
+```bash
+grep -E '^\s+[A-Z_]+: [^"]' k8s/overlays/doks/secret.yaml | cut -d: -f1   # must print nothing (prints only key names)
+```
+
+Postgres only reads `POSTGRES_PASSWORD` when the volume is first initialised. To change it later:
+apply the new Secret, run `ALTER USER opencloset PASSWORD '...'` in `postgres-0` (pass the SQL on
+stdin, not on the command line), then immediately
+`D -n opencloset rollout restart deployment/web deployment/worker`.
 
 ### Deploy with the script
 
@@ -342,8 +361,13 @@ After the one-time setup, redeploy after any code or config change with:
 
 It always targets the `do-tor1-ece1779-opencloset` context, tags the image with the commit hash
 (plus a timestamp if there are uncommitted changes), updates `newTag` in the overlay, re-runs the
-migration Job, restarts the web pods when only the ConfigMap or Secret changed, and finally checks
-`https://opencloset.me/healthz`. Commit the updated `k8s/overlays/doks/kustomization.yaml` afterwards.
+migration Job, restarts the web and worker pods when only the ConfigMap or Secret changed, waits for
+web, worker, Prometheus and Grafana, and finally checks `https://opencloset.me/healthz`. Commit the
+updated `k8s/overlays/doks/kustomization.yaml` afterwards.
+
+To redeploy under a fixed tag instead (e.g. `1.0`): build and push `...opencloset:1.0`, apply, then
+`D -n opencloset rollout restart deployment/web deployment/worker`. The tag doesn't change the pod
+spec, so without the restart the pods keep the old image.
 
 ### Deploy step by step (without the script)
 
@@ -408,13 +432,38 @@ D -n opencloset get events --sort-by=.lastTimestamp
 | `migrate` pod stuck in `Init` | Postgres not ready yet: `D -n opencloset describe pod postgres-0` |
 | PVC `Pending` | `D -n opencloset describe pvc data-postgres-0` |
 | `EXTERNAL-IP` stays `<pending>` | `D -n opencloset describe svc web` for Load Balancer events |
+| `cannot convert int64 to string` on apply | an unquoted number in `secret.yaml`; quote every value (see One-time setup, step 3) |
+| Worker `CrashLoopBackOff`, `No module named app.worker` | the node runs an old cached image: re-push and `rollout restart`, or use a new tag |
+| Worker not ready for ~2 minutes after a restart | normal: the startup probe waits while rembg/numba load the model |
+| Outfits always "rule-based fallback" | `D -n opencloset logs -l app.kubernetes.io/name=web --prefix --tail=300 \| grep WARNING` shows Gemini's error (retired model, bad key, quota) |
 
 ### HTTPS
 
-Once the domain is delegated to DigitalOcean, create a Let's Encrypt certificate named `opencloset`
-(`doctl compute certificate create --type lets_encrypt --name opencloset --dns-names <domain>`),
-uncomment the HTTPS patch in `k8s/overlays/doks/kustomization.yaml`, set `SECURE_COOKIES=true` in the
-same file, and apply again. The Load Balancer then terminates TLS and redirects HTTP to HTTPS.
+HTTPS is always on in the DOKS overlay; the site is served at `https://opencloset.me`.
+
+- `k8s/overlays/doks/service.yaml` makes the web Service a `REGIONAL` (HTTP) DigitalOcean Load
+  Balancer that terminates TLS on port 443 with the Let's Encrypt certificate named `opencloset`,
+  redirects port 80 to HTTPS, and forwards plain HTTP to the pods.
+- `k8s/overlays/doks/config.yaml` sets `SECURE_COOKIES=true`, so session cookies are only sent over
+  HTTPS.
+
+The domain is delegated to DigitalOcean DNS (nameservers `ns1/ns2/ns3.digitalocean.com`), which lets
+DigitalOcean issue and renew the certificate automatically. To use another domain:
+
+```bash
+doctl compute domain create <domain>
+doctl compute certificate create --type lets_encrypt --name opencloset --dns-names <domain>
+doctl compute certificate list            # wait for State = verified
+```
+
+then point the domain's A record at the Load Balancer's IP and update `PUBLIC_URL` in `config.yaml`
+and the Discord OAuth2 redirect.
+
+DigitalOcean cannot change the type of an existing Load Balancer (the default `REGIONAL_NETWORK`
+type cannot terminate TLS). If the Load Balancer was created with the wrong type, delete the Service
+and apply again: `D -n opencloset delete svc web && D apply -k k8s/overlays/doks`. This creates a new
+Load Balancer with a **new IP**; DigitalOcean adds an A record for it, but remove the old A record
+(`doctl compute domain records list <domain>`), or half of the visits go to the deleted IP.
 
 ### Tear down
 
@@ -425,3 +474,11 @@ D delete namespace opencloset
 This deletes the Load Balancer and the PVC, but with `do-block-storage-retain` the DigitalOcean Volume
 (and the database on it) is kept and still billed. Delete it under **Volumes** in the control panel
 once the data is no longer needed.
+
+Resources outside the cluster are not removed by deleting the namespace:
+
+```bash
+doctl serverless namespaces delete opencloset           # the daily-run Function and its trigger
+doctl monitoring alert list                             # then: doctl monitoring alert delete <uuid>
+doctl registry repository list-tags opencloset          # images (registry storage)
+```

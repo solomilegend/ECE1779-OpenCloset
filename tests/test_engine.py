@@ -281,3 +281,49 @@ def test_shoes_without_threshold_stay_candidates(logged_in):
     assert (c.item_id, c.wears_left) == (shoes, None)
     assert '"wears_left_before_wash": null' in engine.build_prompt([c], None, ["shoes"])
     assert engine.fallback([c], None, ["shoes"]).item_ids == [shoes]
+
+
+# --- "Suggest another" gives a different outfit --------------------------------------------
+
+def test_fallback_avoids_previous_items_but_keeps_only_options():
+    # WARDROBE: tops 1 and 2, one bottom (3), one pair of shoes (4).
+    first = engine.fallback(WARDROBE, WARM, ["top", "bottom", "shoes"])
+    assert first.item_ids == [2, 3, 4]
+    again = engine.fallback(WARDROBE, WARM, ["top", "bottom", "shoes"], avoid=first.item_ids)
+    assert again.item_ids == [1, 3, 4]  # new top; bottom and shoes are the only options
+
+
+def test_identical_answer_is_invalid_only_when_an_alternative_exists():
+    slots = ["top", "bottom", "shoes"]
+    assert "same outfit" in engine.validate([1, 3, 4], WARDROBE, slots, avoid=[1, 3, 4])
+    assert engine.validate([2, 3, 4], WARDROBE, slots, avoid=[1, 3, 4]) is None
+    only = [cand(1, "top"), cand(3, "bottom"), cand(4, "shoes")]
+    assert engine.validate([1, 3, 4], only, slots, avoid=[1, 3, 4]) is None  # nothing else to wear
+
+
+def test_regenerate_prompt_names_the_previous_outfit(gemini):
+    calls = gemini({"item_ids": [1, 3, 4], "explanation": "Same again"},
+                   {"item_ids": [2, 3, 4], "explanation": "Something new"})
+    choice = engine.choose(WARDROBE, WARM, avoid=[1, 3, 4])
+    assert choice.item_ids == [2, 3, 4] and choice.source == "gemini"
+    assert "different outfit than the previous one (ids [1, 3, 4])" in calls[0]
+    assert "same outfit as before" in calls[1]
+
+
+def test_gemini_repeating_itself_falls_back_to_a_different_outfit(gemini):
+    gemini({"item_ids": [1, 3, 4], "explanation": "A"}, {"item_ids": [1, 3, 4], "explanation": "A"})
+    choice = engine.choose(WARDROBE, WARM, avoid=[1, 3, 4])
+    assert choice.source == "fallback" and choice.item_ids == [2, 3, 4]
+
+
+def test_suggest_another_button_changes_the_outfit(logged_in):
+    dress(logged_in)
+    add_item(logged_in, category="shirt", name="Blue shirt")
+    add_item(logged_in, category="trousers", name="Chinos")
+    logged_in.post("/outfit")
+    items = "SELECT string_agg(item_id::text, ',' ORDER BY item_id) FROM outfit_items"
+    first = scalar(items)
+    logged_in.post("/outfit", data={"regenerate": "true"})
+    second = scalar(items)
+    assert first != second
+    assert scalar("SELECT count(*) FROM outfits") == 1  # still one outfit for today

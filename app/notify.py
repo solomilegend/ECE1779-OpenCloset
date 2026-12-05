@@ -12,7 +12,8 @@ is retried later. Sending never regenerates the outfit:
 - temporary failure -> retried after an increasing delay, up to MAX_ATTEMPTS
 - permanent failure (DMs blocked, left the server) or attempts exhausted
                     -> stop, and flag "DM failed" on the user's Settings page
-Only recent outfits are sent, so linking Discord later doesn't deliver old ones.
+Only the outfit for the user's local today is sent, so linking Discord later doesn't deliver
+yesterday's outfit, and a DM still retrying after the user's midnight is dropped.
 """
 
 import logging
@@ -49,7 +50,9 @@ def claim_notification(db: Session) -> tuple[int, int] | None:
           AND o.notify_attempts < :max_attempts
           AND (o.notify_after IS NULL OR o.notify_after <= now())
           AND u.discord_user_id IS NOT NULL
-          AND o.date >= current_date - 1
+          -- Only the outfit for the user's own local today: linking Discord later (or a retry
+          -- that runs past midnight) never delivers an older outfit.
+          AND o.date = (now() AT TIME ZONE u.timezone)::date
         ORDER BY o.notify_after NULLS FIRST, o.outfit_id
         LIMIT 1
         FOR UPDATE OF o SKIP LOCKED

@@ -42,7 +42,7 @@ def generate(
         return redirect("/outfit")
     if outfit is not None:
         try:
-            outfit = queues.generate_outfit(db, outfit.outfit_id)
+            outfit = queues.generate_outfit(db, outfit.outfit_id, different_from_current=regenerate)
         except Exception:
             db.rollback()
             queues.fail_outfit(db, outfit.outfit_id, queues.MAX_ATTEMPTS)

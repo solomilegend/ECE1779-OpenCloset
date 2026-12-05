@@ -163,6 +163,12 @@ def test_linking_needs_login(client):
 
 # --- Morning DMs ---------------------------------------------------------------------------
 
+def daily_run_at_local_tz():
+    """Queue the daily outfit without changing the user's time zone."""
+    with _session_factory()() as db:
+        return queues.enqueue_daily(db, datetime.now(UTC))
+
+
 def daily_run(email="a@example.com"):
     with get_engine().begin() as conn:  # make the morning hour "arrived" for the test user
         conn.execute(text("UPDATE users SET timezone = 'UTC', morning_hour = 0 WHERE email = :e"),
@@ -314,3 +320,33 @@ def test_dm_without_photos_is_text_only(logged_in, fake):
     daily_run()
     worker.run_once(png_cutout)
     assert len(fake.messages) == 1 and fake.images == []
+
+
+def test_linking_later_sends_only_todays_outfit(logged_in, fake):
+    dress(logged_in)
+    daily_run()                      # today's outfit, queued for a DM, but not linked yet
+    worker.run_once(png_cutout)      # generated; nothing sent
+    with get_engine().begin() as conn:  # an older daily outfit that was never sent either
+        conn.execute(text(
+            "INSERT INTO outfits (user_id, date, status, source, explanation, notify) "
+            "SELECT user_id, (now() AT TIME ZONE timezone)::date - 1, 'done', 'fallback', 'old', true "
+            "FROM users"))
+    link(logged_in)
+    fake.messages.clear()
+    while worker.run_once(png_cutout):
+        pass
+    assert len(fake.messages) == 1 and fake.messages[0].startswith("**Today's outfit**")
+    assert scalar("SELECT count(*) FROM outfits WHERE notified_at IS NOT NULL") == 1
+    assert scalar("SELECT notified_at IS NULL FROM outfits WHERE explanation = 'old'") is True
+
+
+def test_today_is_the_users_local_date(logged_in, fake):
+    """Late evening in Toronto is already tomorrow in UTC; the user's outfit is still sent."""
+    dress(logged_in)
+    link(logged_in)
+    fake.messages.clear()
+    with get_engine().begin() as conn:
+        conn.execute(text("UPDATE users SET timezone = 'Pacific/Kiritimati', morning_hour = 0"))  # UTC+14
+    daily_run_at_local_tz()
+    worker.run_once(png_cutout)
+    assert len(fake.messages) == 1

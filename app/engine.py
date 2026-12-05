@@ -136,8 +136,18 @@ def required_slots(candidates: list[Candidate], forecast: dict | None) -> list[s
 
 # --- 3. Validate ---------------------------------------------------------------------------
 
-def validate(item_ids: Any, candidates: list[Candidate], slots: list[str]) -> str | None:
-    """Return a description of what is wrong with the selection, or None if it is valid."""
+def can_differ(candidates: list[Candidate], slots: list[str], avoid: list[int]) -> bool:
+    """True if some required slot has a candidate that wasn't in the previous outfit."""
+    return any(c.slot in slots and c.item_id not in avoid for c in candidates)
+
+
+def validate(item_ids: Any, candidates: list[Candidate], slots: list[str],
+             avoid: list[int] | None = None) -> str | None:
+    """Return a description of what is wrong with the selection, or None if it is valid.
+
+    avoid: the previous outfit's item ids ("Suggest another"); repeating it exactly is invalid
+    when the wardrobe allows anything else.
+    """
     if not isinstance(item_ids, list) or not all(isinstance(i, int) for i in item_ids):
         return "item_ids must be a list of integers"
     by_id = {c.item_id: c for c in candidates}
@@ -153,6 +163,8 @@ def validate(item_ids: Any, candidates: list[Candidate], slots: list[str]) -> st
     absent = [s for s in slots if s not in chosen]
     if absent:
         return f"missing required slots: {', '.join(absent)}"
+    if avoid and set(item_ids) == set(avoid) and can_differ(candidates, slots, avoid):
+        return "this is the same outfit as before; the user asked for a different one"
     return None
 
 
@@ -169,7 +181,7 @@ RESPONSE_SCHEMA = {
 
 
 def build_prompt(candidates: list[Candidate], forecast: dict | None, slots: list[str],
-                 problem: str | None = None) -> str:
+                 problem: str | None = None, avoid: list[int] | None = None) -> str:
     data = {
         "forecast": (
             {k: forecast[k] for k in ("temp_min", "temp_max", "feels_like_min", "feels_like_max",
@@ -190,6 +202,12 @@ def build_prompt(candidates: list[Candidate], forecast: dict | None, slots: list
         "do not mention ids.\n\n"
         f"{json.dumps(data, ensure_ascii=False)}"
     )
+    if avoid:
+        prompt += (
+            f"\n\nThe wearer asked for a different outfit than the previous one (ids {sorted(avoid)}). "
+            "Change as many items as the wardrobe allows; keep an item only if it is the only "
+            "candidate for its slot."
+        )
     if problem:
         prompt += f"\n\nYour previous answer was invalid ({problem}). Answer again."
     return prompt
@@ -245,14 +263,26 @@ def _weather_sentence(forecast: dict | None, outer: Candidate | None, wanted_out
     return f"{text}."
 
 
-def fallback(candidates: list[Candidate], forecast: dict | None, slots: list[str]) -> Choice:
-    """Least recently worn candidate per slot (never-worn first, then the most wears left)."""
+def fallback(candidates: list[Candidate], forecast: dict | None, slots: list[str],
+             avoid: list[int] | None = None) -> Choice:
+    """Least recently worn candidate per slot (never-worn first, then the most wears left).
+
+    With avoid ("Suggest another"), each slot prefers items not in the previous outfit and only
+    repeats one when it is the slot's only candidate.
+    """
     def key(c: Candidate):
         never = c.last_worn_at is None
         wears_left = c.wears_left if c.wears_left is not None else 10**6  # no threshold: plenty
         return (not never, c.last_worn_at or datetime.min.replace(tzinfo=UTC), -wears_left, c.item_id)
 
-    picks = [min((c for c in candidates if c.slot == slot), key=key) for slot in slots]
+    avoid_set = set(avoid or ())
+
+    def pick(slot: str) -> Candidate:
+        options = [c for c in candidates if c.slot == slot]
+        fresh = [c for c in options if c.item_id not in avoid_set]
+        return min(fresh or options, key=key)
+
+    picks = [pick(slot) for slot in slots]
     names = ", ".join(c.name for c in picks if c.slot != "outerwear")
     outer = next((c for c in picks if c.slot == "outerwear"), None)
     wanted_outer = weather_mod.needs_outerwear(forecast)
@@ -265,14 +295,18 @@ def fallback(candidates: list[Candidate], forecast: dict | None, slots: list[str
 
 # --- Orchestration -------------------------------------------------------------------------
 
-def choose(candidates: list[Candidate], forecast: dict | None) -> Choice:
-    """Pick an outfit. Raises NoOutfit when a required slot has no candidate."""
+def choose(candidates: list[Candidate], forecast: dict | None,
+           avoid: list[int] | None = None) -> Choice:
+    """Pick an outfit. Raises NoOutfit when a required slot has no candidate.
+
+    avoid: item ids of the outfit being replaced ("Suggest another"), so the new one differs.
+    """
     slots = required_slots(candidates, forecast)
     model = get_settings().gemini_model
     problem = None
     for attempt in (1, 2):  # the first answer plus one retry
         try:
-            answer = ask_gemini(build_prompt(candidates, forecast, slots, problem))
+            answer = ask_gemini(build_prompt(candidates, forecast, slots, problem, avoid))
         except GeminiNotConfigured as exc:
             log.info("Gemini not configured, using fallback: %s", exc)
             break
@@ -285,10 +319,10 @@ def choose(candidates: list[Candidate], forecast: dict | None) -> Choice:
         else:
             ids = answer.get("item_ids")
             explanation = answer.get("explanation")
-            problem = validate(ids, candidates, slots)
+            problem = validate(ids, candidates, slots, avoid)
             if problem is None and not (isinstance(explanation, str) and explanation.strip()):
                 problem = "explanation is empty"
             if problem is None:
                 return Choice(ids, explanation.strip()[:1000], "gemini", model)
         log.warning("Gemini answer %d invalid: %s", attempt, problem)
-    return fallback(candidates, forecast, slots)
+    return fallback(candidates, forecast, slots, avoid)

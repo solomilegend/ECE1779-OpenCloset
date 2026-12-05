@@ -175,7 +175,7 @@ def claim_outfit_for_user(db: Session, user: User, day: date, regenerate: bool) 
     return outfit
 
 
-def generate_outfit(db: Session, outfit_id: int) -> Outfit:
+def generate_outfit(db: Session, outfit_id: int, different_from_current: bool = False) -> Outfit:
     """Run the engine for a claimed outfit and store the result.
 
     Reads the candidates and forecast, ends the transaction (no transaction is held during
@@ -184,11 +184,14 @@ def generate_outfit(db: Session, outfit_id: int) -> Outfit:
     outfit = db.get(Outfit, outfit_id)
     user = db.get(User, outfit.user_id)
     candidates = rec.load_candidates(db, user.user_id)
+    # "Suggest another": the items being replaced, so the engine picks something different.
+    avoid = list(db.scalars(select(OutfitItem.item_id).where(OutfitItem.outfit_id == outfit_id))) \
+        if different_from_current else None
     db.commit()
 
     forecast = weather.get_forecast(user.lat, user.lon, user.timezone, outfit.date)
     try:
-        choice = rec.choose(candidates, forecast)
+        choice = rec.choose(candidates, forecast, avoid)
     except rec.NoOutfit as exc:
         choice = None
         explanation = str(exc)
